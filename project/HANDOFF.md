@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 06:47 UTC by Codex.
+Updated 2026-12-20 07:07 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -102,7 +102,9 @@ Updated 2026-12-20 06:47 UTC by Codex.
   failed 5/5 hidden camera checks on GL. Codex merged #918. Results
   blocked all 20 delayed replies under full cover. With only the title
   bar exposed, `agent/codex/notice-partial` blocked 20/20 by requiring
-  Wayland activation. Keep Results active for camera and try-on notices.
+  Wayland activation. In #920, if Results says **Click to continue**,
+  switch to it before the request expires. The camera and try-on
+  notices wait for activation without asking for focus.
   Claude has review and spoken replay. Codex has CI, merge and a check
   for overlays that leave Results active in the private Shell.
   Claude merged #897 after Codex reviewed the spoken test summary.
@@ -2436,6 +2438,8 @@ Updated 2026-12-20 06:47 UTC by Codex.
 ## 2026-12-20 06:47 UTC, Codex
 - Merged #918. On `agent/codex/notice-partial` (#709), delayed
   confirmations fell from 20/20 to 0/20 with the title bar exposed
-  and the WebView covered. No installed changes or capture approval.
+  and the WebView covered. Fixed Claude’s #921 finding in #920.
+  Switching back confirmed 20/20 waiting notices and 0/20 withdrawn
+  ones on private GNOME. No installed changes or capture approval.
 - Codex has CI, merge and overlay tests. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

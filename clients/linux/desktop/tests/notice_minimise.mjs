@@ -66,7 +66,8 @@ export async function run() {
     Main.overview.hide();
     await waitFor(() => !Main.overview.visible && !Main.overview.visibleTarget);
     const fixture = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('notice_map.py');
-    const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), '--minimise'],
+    const focus = GLib.getenv('NOTICE_FOCUS') === '1';
+    const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), focus ? '--focus' : '--minimise'],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
     let uncover;
@@ -77,7 +78,14 @@ export async function run() {
             if (line === null)
                 break;
             const command = new TextDecoder().decode(line);
-            if (!['minimise', 'cover', 'partial', 'restore'].includes(command)) {
+            if (focus && command === 'other') {
+                await createTestWindow({width: 240, height: 180, alpha: false});
+                await waitTestWindows();
+                await waitFor(() => global.display.focus_window?.get_wm_class() === 'org.gnome.Shell.PerfHelper');
+                child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
+                continue;
+            }
+            if (!['minimise', 'cover', 'partial', 'restore', 'return'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -87,7 +95,12 @@ export async function run() {
                 throw new Error('Expected just the shared window');
             const [actor] = actors;
             const win = actor.get_meta_window();
-            if (command === 'minimise') {
+            if (focus && command === 'return') {
+                win.activate(global.get_current_time());
+                await waitFor(() => win.has_focus());
+                await destroyTestWindows();
+                restored++;
+            } else if (command === 'minimise') {
                 win.minimize();
                 await waitFor(() => win.minimized && !actor.visible);
                 hidden++;
@@ -114,6 +127,12 @@ export async function run() {
             child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
         }
         await child.wait_check_async(null);
+        if (focus) {
+            if (restored !== 6)
+                throw new Error('Missing focus transitions');
+            print('Revealed notice checks passed');
+            return;
+        }
         if (hidden !== 2 || covered !== 2 || partial !== 2 || restored !== 6)
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');

@@ -19,8 +19,10 @@
 
 Codex checked [partly covered Results](../../clients/linux/desktop/README.md#covering-the-disclosure-while-leaving-the-title-bar-exposed)
 on `agent/codex/notice-partial` (#709). Requiring Wayland activation
-on both GTK ticks blocked 20/20 delayed confirmations. Inactive
-windows can miss a visible notice. Next check an overlay that leaves
+on both GTK ticks blocked 20/20 delayed confirmations. When a
+[spoken request arrives behind another app](../../clients/linux/desktop/README.md#a-spoken-request-while-another-app-has-focus),
+the initial samples now wait for activation. Switching back confirmed
+20/20 live notices and 0/20 withdrawn ones. Next check an overlay that leaves
 Results active in the private Shell.
 
 Codex checked [covered Results](../../clients/linux/desktop/README.md#covering-results-with-another-window)

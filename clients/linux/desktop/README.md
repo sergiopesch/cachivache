@@ -63,13 +63,21 @@ size. A reopened window can still have its previous dimensions until
 that point. WebKit checks the whole provider line or camera instructions
 on two consecutive animation frames. Before confirming, the desktop
 checks the window again and waits for GTK’s frame clock to advance.
-On Wayland keep Results active and visible until the notice clears.
-An inactive window can still get frames while another window covers
-the text. Both GTK ticks must see Results as active. Switching to a
-window on another monitor also blocks confirmation. Cachivache does not
-request focus for this check. If it fails or stalls for a second,
-bringing Results back cannot revive the confirmation. Dismiss the
-notice and repeat the request.
+
+On Wayland, if the notice arrives while another app has focus, look
+for **Click to continue** in the title bar. Click that title or switch
+to Cachivache with Alt+Tab. The first visibility checks start when
+Results becomes active. Cachivache never asks for focus or extends
+the wait. You have up to 30 seconds for camera instructions or a
+provider notice, less if the task expires sooner.
+
+Keep Results active and visible during the checks. Even a window
+with just its title bar showing can get frames. Both GTK ticks must
+see Results as active. If the final check fails or stalls for a
+second, switching back cannot revive it. Dismiss and repeat the
+request. If the visibility wait expires, the camera stays off or the
+photo stays local. The app reports that it could not show the camera
+instructions or where the photo would go.
 Reading the heading alone cannot confirm either notice.
 
 This applies to cards received by the desktop renderer. It does not
@@ -580,12 +588,38 @@ after leaving the private Shell startup overview as in the Wayland
 command. At 1366 × 960 with software Cairo, all 320 switches confirmed.
 Each cell shows median / nearest-rank p95 in ms from switch to
 confirmation, 80 switches across two sessions in opposite build order.
-The p95 increased for both controls.
+These runs overlapped the offline suite. The small differences
+can reflect scheduling noise.
 
 | Control | c997ce64 | With activation check |
 | --- | --- | --- |
-| Button | 48.11 / 57.86 | 45.82 / 60.14 |
-| Tray | 50.94 / 65.15 | 51.38 / 67.67 |
+| Button | 48.35 / 64.85 | 48.37 / 62.05 |
+| Tray | 51.51 / 66.20 | 53.09 / 65.83 |
+
+#### A spoken request while another app has focus
+
+Run [Minimising Results](#minimising-results) with `NOTICE_FOCUS=1`
+next to `GSETTINGS_BACKEND=memory` inside the clean environment.
+Look for `Revealed notice checks passed`. The private Shell focuses
+a helper before each synthetic request. It waits 1.2 seconds after
+Results appears, then activates Results to simulate switching back.
+The app itself makes no activation request.
+
+On GNOME 48.7 Wayland, five runs each with software Cairo and GL
+at the same scales as above gave these results across both notices.
+
+| Before the request | Confirmed before switching | Total after switching |
+| --- | --- | --- |
+| Hidden, GNOME activated Results on opening | 20/20 | 20/20 |
+| Open behind the helper | 0/20 | 20/20 |
+| Open, notice dismissed before switching | 0/20 | 0/20 |
+
+The initial activation guard alone (fd6a6035) lost all 20 requests
+to the already-open window even after switching back. For that
+comparison, use its `stage_window.py`, omit the title assertions and
+record the event counts without requiring a confirmation. Deferring
+the first samples lets the current notice proceed after activation.
+A delayed reply to an interrupted check still cannot confirm.
 
 #### Timing the notice redraw
 

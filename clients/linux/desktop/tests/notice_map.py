@@ -30,6 +30,7 @@ def main():
     mode.add_argument(
         "--minimise", action="store_true", help="test minimisation and occlusion with the private Shell script"
     )
+    mode.add_argument("--focus", action="store_true", help="use the private Shell focus helper")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--redraw", choices=("tray", "button"), help="time confirmations on a settled desktop")
     mode.add_argument("--first-switch", choices=("tray", "button"), help="time the first switch without interruption")
@@ -117,6 +118,59 @@ def main():
     notice = dict(type="card", state="ready", private=True)
     provider = dict(name="Jacket", provider="FASHN", sending=True)
     camera = dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back", saving=False)
+
+    if args.focus:
+        for kind, data in (("camera", camera), ("tryon", provider)):
+            for case in ("hidden", "open", "withdraw"):
+                if case != "hidden":
+                    stage.show(dict(notice, id="earlier", kind="answer", data=dict(text="Test")))
+                    wait_for(lambda: app.has_results)
+                    app.show_window(results=True)
+                    wait_for(lambda: stage._mapped() and "earlier" not in stage.state.arrived)
+                else:
+                    assert not app.window or not app.window.get_mapped()
+                print("other", flush=True)
+                assert input() == "ok"
+                if case != "hidden":
+                    wait_for(lambda: not stage._notice_active())
+                mark = time.monotonic_ns() // 1000
+                stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
+                payload = dict(data, ack=case, reveal_mono_us=mark)
+                stage.show(dict(notice, id=kind, kind=kind, title=kind, data=payload))
+                wait_for(lambda kind=kind: stage._mapped() and kind in stage.state.results)
+                deadline = time.monotonic() + 1.2
+                wait_for(lambda deadline=deadline: time.monotonic() >= deadline)
+                active = stage._notice_active()
+                print("revealed", case, kind, "active", active, "confirmed", len(events), flush=True)
+                assert not events or (case == "hidden" and active)
+                if not active:
+                    assert app.window.brand_label.get_label() == "Click to continue"
+                if case == "withdraw":
+                    stage.show(dict(type="dismiss", id=kind))
+                    assert app.window.brand_label.get_label() == "Cachivache"
+                print("return", flush=True)
+                assert input() == "ok"
+                wait_for(lambda: stage._notice_active())
+                deadline = time.monotonic() + 0.6
+                wait_for(lambda deadline=deadline: time.monotonic() >= deadline)
+                assert app.window.brand_label.get_label() == "Cachivache"
+                print("returned", case, kind, len(events), flush=True)
+                if case != "withdraw":
+                    assert [event[:3] for event in events] == [(kind, case, True)]
+                    events.clear()
+                    stage.show(dict(type="dismiss", id=kind))
+                assert not events
+                if case != "hidden":
+                    stage.show(dict(type="dismiss", id="earlier"))
+                wait_for(lambda: not app.has_results)
+                app.window.set_visible(False)
+                wait_for(lambda: not app.window.get_mapped())
+        app.window.detach_results(stage.view)
+        stage.close()
+        app.window.destroy()
+        app.tray.close()
+        app.release()
+        return
 
     if switch:
         app.do("show_status")

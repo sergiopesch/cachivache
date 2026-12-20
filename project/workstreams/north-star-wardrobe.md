@@ -17,11 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex compared [first delivery by page age](../../clients/linux/desktop/shell/README.md#first-answer-by-page-age)
+on `agent/codex/first-answer` (#709). Both tray signals reached private
+GNOME 50.2 in 17.15/30.63 ms just after load and 7.69/13.26 ms on an
+older page (median/p95, 20 pairs). The control excludes its 350 ms
+wait. Next isolate the WebKit startup work before card handling
+without delaying delivery or changing when a card counts as read.
+
 Codex measured [background tray notifications](../../clients/linux/desktop/shell/README.md#timing-the-tray-update)
-on `agent/codex/tray-timing` (#709). On private GNOME 50.2 both icon
-signals arrived within 16 ms for 8/20 first answers and 20/20 repeats.
-Next split the first answer delay between WebKit startup work, card
-rendering and dispatch. Panel paint remains unmeasured.
+in #893 (#709). On private GNOME 50.2 both icon signals arrived
+within 16 ms for 8/20 first answers and 20/20 repeats.
+Panel paint remains unmeasured.
 
 Codex tested [overlap before confirmation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 in #891 (#709). In 40/40 private GNOME 48.7

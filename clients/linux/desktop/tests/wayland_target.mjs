@@ -99,9 +99,9 @@ export async function run() {
                 return id;
             }
             if (command === 'tray-timing') {
-                const match = /^tray-timing (\d+) (\d+)$/.exec(response);
+                const match = /^tray-timing (\d+) (\d+) (\d+)$/.exec(response);
                 check(match, 'missing tray timestamps');
-                return [Number(match[1]), Number(match[2])];
+                return match.slice(1).map(Number);
             }
             check(response === expected, 'unexpected GTK reply');
         }
@@ -122,9 +122,9 @@ export async function run() {
             return reply;
         }
         const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
-        if (mode === 'tray-timing') {
+        if (mode === 'tray-timing' || mode === 'tray-settled') {
             check(GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1', 'tray timing requires WebKit');
-            await timeTray(sender, checkTray);
+            await timeTray(sender, checkTray, mode === 'tray-settled');
             return;
         }
         for (const command of ['waiting', 'waiting', 'clear'])
@@ -285,7 +285,7 @@ export async function run() {
 
 // Time the first receipt of each icon notification on Shell's private
 // bus. Property checks and the focus observation period finish later.
-async function timeTray(sender, checkTray) {
+async function timeTray(sender, checkTray, settled) {
     const bus = Gio.DBus.session;
     const received = new Map();
     const id = bus.signal_subscribe(sender, 'org.kde.StatusNotifierItem', null,
@@ -294,16 +294,22 @@ async function timeTray(sender, checkTray) {
             if ((member === 'NewIcon' || member === 'NewAttentionIcon') && !received.has(member))
                 received.set(member, GLib.get_monotonic_time());
         });
+    let pageReady;
     async function measure() {
         received.clear();
         const sent = GLib.get_monotonic_time();
-        const [start, shown] = await checkTray('tray-timing', 1);
+        const [ready, start, shown] = await checkTray('tray-timing', 1);
+        pageReady ??= ready;
+        check(ready > 0 && ready === pageReady && ready <= start, 'missing or replaced tray page');
+        const age = start - ready;
+        check(!settled || age >= 350000, 'tray control started too early');
         check(received.size === 2, 'missing tray icon notification');
         const times = [...received.values()];
         check(sent <= start && start <= shown && shown <= Math.min(...times),
             'out-of-order tray timestamps');
         const delivered = Math.max(...times);
-        return `to_shown_us=${shown - start} from_shown_us=${delivered - shown} total_us=${delivered - start}`;
+        return `to_shown_us=${shown - start} from_shown_us=${delivered - shown} ` +
+            `total_us=${delivered - start} page_age_us=${age}`;
     }
     try {
         // Read both unmarked properties after installing the signal match.

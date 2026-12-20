@@ -597,12 +597,16 @@ def main():
 
         def delivery(number, case):
             nonlocal link, messages
-            if case == "overlap":
+            hidden = case in ("delayed", "covered")
+            if hidden or case == "overlap":
                 print("pin", flush=True)
                 step("ok")
                 wait_for(stage._notice_active)
                 ok, bounds = stage.view.compute_bounds(window)
                 assert ok and bounds.get_y() >= 30
+                if case == "covered":
+                    print("above", flush=True)
+                    step("ok")
             if args.commit:
                 deadline_us = GLib.get_monotonic_time() + 1_000_000
                 print("watch", number, deadline_us, *([case] if args.process else []), flush=True)
@@ -618,7 +622,7 @@ def main():
                 messages = Queue()
                 link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
                 link.start()
-            step("armed")
+            step("blocked" if case == "covered" else "armed")
             cid = kind
             deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None
@@ -650,8 +654,16 @@ def main():
             )
 
             def paint(message):
-                nonlocal sample
+                nonlocal sample, delay_reply
+                delay_reply = case == "delayed"
                 stage.show(message)
+                if delay_reply:
+                    wait_for(lambda: delayed)
+                    delay_reply = False
+                    print("above", flush=True)
+                    step("ok")
+                    assert not events and len(delayed) == 1
+                    stage._from_page(*delayed.pop())
                 wait_for(lambda: events)
                 ack = message["data"]["ack"]
                 assert events.pop()[:3] == (cid, ack, True) and not events
@@ -717,8 +729,14 @@ def main():
                     card["data"]["ack"] = ack
                     assert message == dict(card, type="card", v=1)
                 paint(message)
-                assert accept() and current()
-                commit(True)
+                assert accept() == (not hidden) and current()
+                if hidden:
+                    print("restore", flush=True)
+                    step("ok")
+                    assert current() and time.monotonic() < deadline
+                commit(not hidden)
+                # Even a raw GTK paint reply sent despite a denial must
+                # never start work, including after the cover has gone.
                 assert link.send_shown(cid, ack)
                 print("sent", flush=True)
                 step("seen")
@@ -823,6 +841,9 @@ def main():
                 "vanish",
                 "replay",
                 "retire",
+                "fresh",
+                "delayed",
+                "covered",
                 "fresh",
             )
         elif args.reuse:

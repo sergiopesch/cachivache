@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 15:20 UTC by Codex.
+Updated 2026-12-20 15:52 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -122,13 +122,13 @@ Updated 2026-12-20 15:20 UTC by Codex.
   Codex merged #947 (one pipe per notice) and #949 (supervised
   hub checks Shell identity). Codex merged #951 (watch for
   ownership changes between checks) and #953 (reserve a local
-  check before publishing). On `agent/codex/notice-transport`
-  (#926), the hub sends the notice identity with its pipe writer.
-  Shell rejected both mismatched paints. In 20/20 overlap trials
-  the interrupted job stayed off and the next fresh job started.
-  The installed app still lacks overlap protection. Codex has CI,
-  merge and a full session under the supervised Shell launcher.
-  Claude has review and spoken replay.
+  check before publishing). Codex merged #955 (notice identity
+  travels with the writer). On `agent/codex/notice-session` (#926),
+  20 supervised sessions blocked 120 invalid attempts and started
+  all 40 fresh jobs. A separate focus check failed once under load
+  and passed three isolated reruns. The installed app still lacks
+  overlap protection. Codex has CI, merge and fresh notices after
+  rebinding. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2584,4 +2584,11 @@ Updated 2026-12-20 15:20 UTC by Codex.
   attempts. No install.
 - Codex has CI, merge and a full supervised session with fake jobs.
   Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 15:52 UTC, Codex
+- Merged #955. On `agent/codex/notice-session` (#926), all 20 covered
+  jobs stayed off and all 20 fresh ones after uncovering started.
+  Both controls without a pipe poll started under cover. No install.
+- Codex has CI, merge and launcher recovery. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

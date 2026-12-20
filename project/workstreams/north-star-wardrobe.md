@@ -17,16 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is testing real brain sessions under the private Shell supervisor
-on `agent/codex/notice-session` (#926, #709).
+Codex tested [supervised brain sessions in private GNOME](../../clients/linux/desktop/README.md#a-supervised-brain-session-in-private-gnome)
+on `agent/codex/notice-session` (#926, #709). All 20 sessions
+rejected a covered job and accepted a fresh one after uncovering.
+Next test a new binding and a new notice after launcher loss.
+The installed app still uses GTK alone.
 
 Codex tested [publication identities on the private job channel](../../clients/linux/desktop/README.md#transferring-the-publication-identity)
-on `agent/codex/notice-transport` (#926, #709). The session paths
-sent their actual IDs and acknowledgements alongside the pipe
-writer. In separate GNOME trials Shell checked the identity against
-GTK paint. Next run the whole session with the supervised launcher
-and fake jobs together. Require a new binding and a new notice
-after loss. The installed app still uses GTK alone.
+in #955 (#926, #709). The session paths sent their actual IDs and
+acknowledgements alongside the pipe writer. In separate GNOME trials
+Shell checked the identity against GTK paint.
 
 Codex tested [checks bound at publication](../../clients/linux/desktop/README.md#binding-a-check-at-publication)
 in #953 (#926, #709). After a socket paint reply, both offline session

@@ -1104,7 +1104,7 @@ sequence number controls timing only.
    acknowledgement. A short write closes the connection so a partial
    line cannot mix with the next request. Shell consumes the first
    byte with `receive_fd` and reads the identity before another transfer.
-3. In this fixture the card ID equals its kind. Shell compares both
+3. In the synthetic hub the card ID equals its kind. Shell compares both
    and the acknowledgement reported after GTK paint with the identity
    from the hub. Only a match can produce a `job <ack>` record. The
    hub still requires the original writer to be live at job start.
@@ -1125,10 +1125,60 @@ changing one character in the painted acknowledgement made Shell
 reject both notices before writing a job record.
 
 **Offline only.** The fixture serialises transfers on one connection.
-The sessions and the supervised GNOME trials exercise the same
-transport separately. Running a full session under the supervisor,
-renewing the binding after loss and installed checks remain open
-(#926). No extension was installed or enabled.
+
+#### A supervised brain session in private GNOME
+
+Use the [private Shell fixture](#minimising-results) with
+`NOTICE_JOB=session` and `NOTICE_RETURN=camera`, then
+`NOTICE_RETURN=tryon`. Also pass `NOTICE_SESSION_PYTHON` inside
+the clean environment. Set it to the absolute path of a Python
+interpreter with the brain, test dependencies and Gio bindings.
+For example, prepare a separate environment from the repository
+root with the system Python that already imports `gi.repository.Gio`.
+Use your worktree's artifact directory for `$artifacts`.
+
+```sh
+uv venv --python /usr/bin/python3 --system-site-packages "$artifacts/py"
+uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
+```
+
+Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
+in the brain process. One WebSocket session sends eight text requests
+through the real dispatcher, keeping the same stage socket. GTK
+renders each disclosure and reports the generated card ID and
+acknowledgement to Shell. The fixture skips intermediate working
+cards and previous results. It pauses at the session label after
+`shown` so Shell can interrupt the job before `take_shown`.
+
+“Take my picture” uses dry-run and a fake camera. “Try it on” uses
+Guide because dry-run rejects the request before disclosure. The
+front photo and garment are synthetic. The fetch, parser and provider
+are fakes. The real compositor runs in memory. The test rejects
+desktop commands, error events and spoken replies.
+
+Expect eight `session` lines and `Notice delivery checks passed`.
+The third result flag detects buffered data with a closed writer.
+The last reports entry into the camera or try-on job. The late case
+expires the fixture's one-second receipt while the brain's original
+paint deadline still has time left.
+
+```text
+session camera overlap result 1 1 1 0
+session camera fresh result 1 1 0 1
+```
+
+On private GNOME 48.7, run twice at scale 1 and three times at
+scale 2 per renderer (Cairo and GL) and kind. All 40 fresh jobs
+started, including 20 after uncovering. None of the 120 interrupted
+jobs started. These included missing, stale and expired replies,
+writer loss, overlap and launcher disconnection. In separate controls
+without the final pipe poll, both covered jobs started and the test
+failed as expected.
+
+**Offline only.** The fixture keeps Results selected and supplies
+the launcher channel. The installed brain still uses GTK alone.
+Renewing a lost binding and installed checks remain open (#926).
+No extension was installed or enabled.
 
 #### Out-of-order notice replies
 

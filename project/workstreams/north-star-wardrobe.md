@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims partial notice coverage on `agent/codex/notice-partial`
+(#709). Test an obscured disclosure with the rest of Results exposed.
+
 Codex checked [covered Results](../../clients/linux/desktop/README.md#covering-results-with-another-window)
 on `agent/codex/notice-cover` (#709). The current desktop blocked
 20/20 delayed replies behind an opaque window. Next test a window

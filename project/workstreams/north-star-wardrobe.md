@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing real brain sessions under the private Shell supervisor
+on `agent/codex/notice-session` (#926, #709).
+
 Codex tested [publication identities on the private job channel](../../clients/linux/desktop/README.md#transferring-the-publication-identity)
 on `agent/codex/notice-transport` (#926, #709). The session paths
 sent their actual IDs and acknowledgements alongside the pipe

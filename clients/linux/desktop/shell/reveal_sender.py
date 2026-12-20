@@ -6,10 +6,14 @@ from io import FileIO
 from .notice_receipt import NoticeReceipt
 
 
+NoticeCheck = Callable[[Callable[[bool], None]], None]
+
+
 class RevealSender:
     def __init__(self):
         self._notice_reader: FileIO | None = None
         self._connected: Callable[[], bool] | None = None
+        self._probe: NoticeCheck | None = None
         self._last_notice = 0
         self._pending_notice: int | None = None
         self._issued = 0
@@ -23,7 +27,7 @@ class RevealSender:
         """Install a verified unicast sender, or None on disable or owner loss."""
         self._pending = None
         self._pending_notice = None
-        self._notice_reader = self._connected = None
+        self._notice_reader = self._connected = self._probe = None
         self._emit = emit
         # A replacement helper must never receive the previous limit.
         self._cancelled = self._issued
@@ -111,6 +115,7 @@ class RevealSender:
                 if connection.is_closed():
                     self.bind(None)
                     return
+                self._probe = probe
                 self._notice_reader = notice_reader
                 self._connected = lambda: not connection.is_closed()
                 self._emit = deliver
@@ -141,16 +146,12 @@ class RevealSender:
                     # A failed withdrawal must not prevent local teardown.
                     retire()
 
-        def verified(bus, result):
+        def verified(matched):
             nonlocal challenge, timer
-            try:
-                (pid,) = bus.call_finish(result).unpack()
-            except GLib.Error:
-                pid = None
             # An old reply (including a timeout) belongs to its original watch.
             if self._unwatch is not unwatch:
                 return
-            if bus != connection or connection.is_closed() or pid != launcher_pid:
+            if not matched:
                 self.bind(None)
                 return
             # Shell can outlive the extension. If Disable arrived before
@@ -158,7 +159,7 @@ class RevealSender:
             challenge = GLib.uuid_string_random()
             timer = GLib.timeout_add(1000, expired)
             try:
-                bus.emit_signal(
+                connection.emit_signal(
                     destination, path, "org.example.CachivacheTest", "Check", GLib.Variant("(s)", (challenge,))
                 )
             except GLib.Error:
@@ -175,9 +176,19 @@ class RevealSender:
             del waiting[name]
             if waiting:
                 return
+            probe(verified)
+
+        def probe(done):
+            def checked(bus, result):
+                try:
+                    (pid,) = bus.call_finish(result).unpack()
+                except GLib.Error:
+                    pid = None
+                done(bus == connection and not connection.is_closed() and pid == launcher_pid)
+
             # Ask the bus about the exact connection from the launch pipe.
             # Never take a PID from a signal or block the GTK main loop.
-            bus.call(
+            connection.call(
                 "org.freedesktop.DBus",
                 "/org/freedesktop/DBus",
                 "org.freedesktop.DBus",
@@ -187,7 +198,7 @@ class RevealSender:
                 Gio.DBusCallFlags.NONE,
                 1000,
                 None,
-                verified,
+                checked,
             )
 
         # Subscribe immediately so Disable can retire even a pending lookup.
@@ -217,10 +228,10 @@ class RevealSender:
             return
         self._unwatch = unwatch
 
-    def notice(self, number: int, deadline: float, current: Callable[[], bool]) -> NoticeReceipt | None:
+    def notice(self, number: int, deadline: float, current: Callable[[], bool]) -> NoticeCheck | None:
         """Reserve before sampling. A new request spends the previous number."""
-        reader, connected = self._notice_reader, self._connected
-        if reader is None or reader.closed or connected is None or not connected():
+        reader, connected, probe = self._notice_reader, self._connected, self._probe
+        if reader is None or reader.closed or connected is None or probe is None or not connected():
             return None
         if type(number) is not int or not self._last_notice < number <= 0xFFFFFFFF:
             return None
@@ -230,7 +241,20 @@ class RevealSender:
             # The local check may itself trigger withdrawal or rebind.
             return self._pending_notice == number and self._connected is connected and connected()
 
-        return NoticeReceipt(reader, number, deadline, current, valid)
+        receipt = NoticeReceipt(reader, number, deadline, current, valid)
+        started = False
+
+        def check(done: Callable[[bool], None]) -> None:
+            nonlocal started
+            if started or not valid():
+                done(False)
+                return
+            started = True
+            # The pipe can be readable before GTK dispatches name loss.
+            # Recheck the unique launcher on the bus before consuming bytes.
+            probe(lambda matched: done(matched and receipt.take()))
+
+        return check
 
     def queue(self) -> Callable[[], None] | None:
         """Reserve a number now. Schedule the returned callback only for this result."""

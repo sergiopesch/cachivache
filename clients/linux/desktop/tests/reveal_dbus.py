@@ -257,15 +257,22 @@ def check_notice_peers(connect, app):
             sink.write(f"clear {number}\n".encode())
             return peer, source, receipt
 
+        def accepted(check):
+            decisions = []
+            check(decisions.append)
+            wait_for(lambda: decisions)
+            assert len(decisions) == 1
+            return decisions[0]
+
         # Keep both pipe ends alive throughout. Only the bus binding changes.
         first, source, lost = launch(1)
         first.close_sync(None)
-        wait_for(lambda: sender._unwatch is None)
-        assert not lost.take() and source.read(64) == b"clear 1\n"
+        # Start consuming without giving the main loop a turn.
+        assert not accepted(lost) and source.read(64) == b"clear 1\n"
         _, source, old = launch(2)
         _, _, fresh = launch(3)
-        assert not old.take() and source.read(64) == b"clear 2\n"
-        assert fresh.take() and not fresh.take()
+        assert not accepted(old) and source.read(64) == b"clear 2\n"
+        assert accepted(fresh) and not accepted(fresh)
         sender.bind(None)
     print("Notice checks passed. Lost and replaced peers could not confirm buffered replies.")
 

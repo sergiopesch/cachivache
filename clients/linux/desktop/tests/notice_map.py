@@ -566,8 +566,8 @@ def main():
                     and not window.is_suspended()
                 )
 
-            receipt = sender.notice(number, deadline, current)
-            assert receipt is not None
+            check = sender.notice(number, deadline, current)
+            assert check is not None
             stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=str(number))))
             wait_for(lambda: events)
             assert events.pop()[:3] == (kind, str(number), True) and not events
@@ -596,9 +596,13 @@ def main():
                 assert current() and time.monotonic() < deadline
             if case in ("leave", "replace", "disconnect"):
                 assert not current() and time.monotonic() < deadline
-            accepted = receipt.take()
+            decisions = []
+            check(decisions.append)
+            wait_for(lambda: decisions)
+            accepted = decisions.pop()
             print("delivery", kind, case, int(accepted), flush=True)
-            assert accepted == (case == "fresh") and not receipt.take()
+            check(decisions.append)
+            assert accepted == (case == "fresh") and decisions == [False]
             print("received", flush=True)
             if case == "overlap":
                 wait_for(lambda: not stage._notice_active())

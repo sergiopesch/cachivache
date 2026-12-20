@@ -436,7 +436,9 @@ def test_verified_withdrawal_retires_on_connection_failure(helper_bus, failure):
         assert sent[-2:] == [2, ("Mask", 2)]
 
 
-@pytest.mark.parametrize("case", ["stop", "mask", "disable", "app_loss", "closed", "replace", "reentrant"])
+@pytest.mark.parametrize(
+    "case", ["stop", "mask", "disable", "app_loss", "closed", "replace", "reentrant", "timeout", "wrong_pid"]
+)
 def test_only_current_launch_can_consume_notice(helper_bus, case):
     bus, watches, queries, callbacks, *_ = helper_bus
     sender = RevealSender()
@@ -462,10 +464,16 @@ def test_only_current_launch_can_consume_notice(helper_bus, case):
             assert reserve(invalid) is None
         held = reserve(1)
         assert held is not None and reserve(1) is None
+        decisions = []
+        held(decisions.append)
+        assert not decisions and len(queries) == 1
         if case == "replace":
             fresh = reserve(2)
             sink.write(b"clear 2\n")
-            assert not held.take() and fresh.take()
+            queries.pop()(bus, 123)
+            fresh(decisions.append)
+            queries.pop()(bus, 123)
+            assert decisions == [False, True]
             return
         sink.write(b"clear 1\n")
         if case in ("stop", "mask"):
@@ -483,4 +491,6 @@ def test_only_current_launch_can_consume_notice(helper_bus, case):
             bus.app_watches[0][1](bus, APP)
         elif case == "closed":
             bus.is_closed = lambda: True
-        assert not held.take() and reserve(1) is None
+        queries.pop()(bus, {"timeout": OSError(), "wrong_pid": 456}.get(case, 123))
+        held(decisions.append)
+        assert decisions == [False, False] and not queries and reserve(1) is None

@@ -17,13 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex claims partial notice coverage on `agent/codex/notice-partial`
-(#709). Test an obscured disclosure with the rest of Results exposed.
+Codex checked [partly covered Results](../../clients/linux/desktop/README.md#covering-the-disclosure-while-leaving-the-title-bar-exposed)
+on `agent/codex/notice-partial` (#709). Requiring Wayland activation
+on both GTK ticks blocked 20/20 delayed confirmations. Inactive
+windows can miss a visible notice. Next check an overlay that leaves
+Results active in the private Shell.
 
 Codex checked [covered Results](../../clients/linux/desktop/README.md#covering-results-with-another-window)
-on `agent/codex/notice-cover` (#709). The current desktop blocked
-20/20 delayed replies behind an opaque window. Next test a window
-that covers just the disclosure in the private Shell.
+in #918 (#709). The desktop blocked
+20/20 delayed replies behind an opaque window.
 
 Codex timed [notice redraws](../../clients/linux/desktop/README.md#timing-the-notice-redraw)
 in #916 (#709). A surface redraw saved CPU

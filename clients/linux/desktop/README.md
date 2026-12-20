@@ -63,9 +63,13 @@ size. A reopened window can still have its previous dimensions until
 that point. WebKit checks the whole provider line or camera instructions
 on two consecutive animation frames. Before confirming, the desktop
 checks the window again and waits for GTK’s frame clock to advance.
-Keep Results visible until the notice clears. If the frame clock
-stalls for a second, that check expires. Restoring the window
-cannot revive an expired check.
+On Wayland keep Results active and visible until the notice clears.
+An inactive window can still get frames while another window covers
+the text. Both GTK ticks must see Results as active. Switching to a
+window on another monitor also blocks confirmation. Cachivache does not
+request focus for this check. If it fails or stalls for a second,
+bringing Results back cannot revive the confirmation. Dismiss the
+notice and repeat the request.
 Reading the heading alone cannot confirm either notice.
 
 This applies to cards received by the desktop renderer. It does not
@@ -182,6 +186,16 @@ timeout -k 3 140 dbus-run-session -- sh -ec '
   pid=$!
   export WAYLAND_DISPLAY=/tmp/run/cv-target-test
   for i in $(seq 1 50); do test -S "$WAYLAND_DISPLAY" && break; sleep .1; done
+  # Leave the private Shell startup overview so Results can be active.
+  gdbus wait --session --timeout 10 org.gnome.Shell
+  overview() {
+    gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+      --method org.freedesktop.DBus.Properties.Get org.gnome.Shell OverviewActive
+  }
+  for i in $(seq 1 100); do overview 2>/dev/null | grep -q true && break; sleep .1; done
+  gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+    --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<false>"
+  for i in $(seq 1 50); do overview | grep -q false && break; sleep .1; done
   /usr/bin/python3 clients/linux/desktop/tests/notice_map.py
   kill "$pid"
   wait "$pid" || :
@@ -469,13 +483,14 @@ from `gnome-shell` through `wait "$pid"` with the following.
     --automation-script="$PWD/clients/linux/desktop/tests/notice_minimise.mjs"
 ```
 
-Look for `Minimised and covered notice checks passed` after both
+Look for `Minimised and covered notice checks passed` after all three
 checks. Shell minimises only the fixture process's window. The test
 holds the camera reply for another 600 ms before minimising so
 pending WebKit draws can finish. The try-on case
 still minimises immediately. GTK delivers the held reply once the actor
 is hidden. Shell checks that it stayed hidden for the test and then
-restores it. Only a fresh camera or try-on notice may confirm.
+restores and activates it in the private session. Only a fresh camera
+or try-on notice may confirm.
 
 In five private runs per revision (two at normal scale, three with
 `GDK_SCALE=2`), 89f200eb accepted 10/10 delayed confirmations.
@@ -532,6 +547,45 @@ helper transparent for 500 ms during the wait failed the paint check.
 This covers sustained, complete obstruction on that compositor. A
 partially covered window can still get frames. This test cannot tell
 whether a person saw the notice.
+
+#### Covering the disclosure while leaving the title bar exposed
+
+Run [Minimising Results](#minimising-results) with Cairo and repeat
+without `GSK_RENDERER=cairo` for the default renderer. The last two
+cases move the opaque helper over all but the top 30 logical pixels
+of Results. GTK checks that the WebView starts below that strip.
+Shell checks the stacking order, focus and coverage before and
+throughout the delayed reply. Look for `interrupted partial camera 0`
+and `interrupted partial tryon 0`. The helper is removed before each
+fresh notice, which must confirm.
+
+On GNOME 48.7 Wayland, the exposed strip let GTK advance frames
+while the instructions or provider line were hidden. The desktop
+now requires `Gdk.ToplevelState.FOCUSED` on both confirmation ticks.
+This checks compositor activation without requesting focus. It can
+reject a visible inactive window and cannot detect every overlay
+that leaves Results active. X11 keeps the previous frame checks
+because it can run without a window manager.
+
+In five sessions per renderer and build (twice with `GDK_SCALE=1`
+and three times with `GDK_SCALE=2`), c997ce64 confirmed 20/20
+partially covered notices. The activation check confirmed 0/20.
+Both builds rejected all 20 minimised and all 20 fully covered
+notices and accepted all 60 fresh replies. For the comparison,
+use the same fixture with `stage_window.py` from c997ce64 and
+clear `events` after printing each partial count in that baseline.
+
+For active windows, run [the redraw test](#timing-the-notice-redraw)
+after leaving the private Shell startup overview as in the Wayland
+command. At 1366 × 960 with software Cairo, all 320 switches confirmed.
+Each cell shows median / nearest-rank p95 in ms from switch to
+confirmation, 80 switches across two sessions in opposite build order.
+The p95 increased for both controls.
+
+| Control | c997ce64 | With activation check |
+| --- | --- | --- |
+| Button | 48.11 / 57.86 | 45.82 / 60.14 |
+| Tray | 50.94 / 65.15 | 51.38 / 67.67 |
 
 #### Timing the notice redraw
 

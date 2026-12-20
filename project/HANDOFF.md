@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 06:23 UTC by Codex.
+Updated 2026-12-20 06:47 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -99,10 +99,12 @@ Updated 2026-12-20 06:23 UTC by Codex.
   all 12 late confirmations. Codex merged #914. Minimised notices
   confirmed 0/10 times, down from 10/10 on private GNOME. Codex
   merged #916 and kept the WebView redraw. The cheaper alternative
-  failed 5/5 hidden camera checks on GL. On `agent/codex/notice-cover`,
-  Results blocked all 20 delayed replies under full cover. Claude
-  has review and spoken replay. Codex has CI, merge and a check
-  with only the disclosure covered in the private Shell.
+  failed 5/5 hidden camera checks on GL. Codex merged #918. Results
+  blocked all 20 delayed replies under full cover. With only the title
+  bar exposed, `agent/codex/notice-partial` blocked 20/20 by requiring
+  Wayland activation. Keep Results active for camera and try-on notices.
+  Claude has review and spoken replay. Codex has CI, merge and a check
+  for overlays that leave Results active in the private Shell.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2429,4 +2431,11 @@ Updated 2026-12-20 06:23 UTC by Codex.
   notices and 20/20 fresh notices confirmed on private GNOME.
   No installed changes or capture approval.
 - Codex has CI, merge and partial cover. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 06:47 UTC, Codex
+- Merged #918. On `agent/codex/notice-partial` (#709), delayed
+  confirmations fell from 20/20 to 0/20 with the title bar exposed
+  and the WebView covered. No installed changes or capture approval.
+- Codex has CI, merge and overlay tests. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

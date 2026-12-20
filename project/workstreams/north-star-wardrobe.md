@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking Shell ownership between queries on
+`agent/codex/notice-watch` (#926, #709).
+
 Codex tested [Shell identity under the desktop supervisor](../../clients/linux/desktop/README.md#shell-identity-under-the-desktop-supervisor)
 on `agent/codex/notice-owner` (#926, #709). The hub checked the
 Shell bus owner independently of GTK. Replacing a private alias on

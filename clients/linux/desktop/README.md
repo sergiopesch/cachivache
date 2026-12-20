@@ -1193,10 +1193,43 @@ session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
 
+##### Supervised brain startup
+
+The [session helper](../../../tests/notice_launch.py) runs the same
+[`running_server`](../../../src/freefall/server/__init__.py) context as
+`freefall serve`. In this fixture the operating system picks a loopback
+port for `/v1/session`. The control and stage sockets share a private
+temporary directory. Only startup's token read and control path are
+replaced. The synthetic launch token stays in memory.
+
+The supervising process passes its local `notice_check_factory` when
+starting the brain. The stage reserves a check before sending the
+notice and spends it only at job start. If the channel goes away,
+keep the factory in place and return no check. Omitting the factory
+at startup selects the ordinary GTK-only path.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k supervised_startup
+```
+
+Both camera and try-on require fresh evidence after a paint. A
+missing reservation, launcher exception or withdrawn approval must
+dismiss the notice without starting a job. In isolated controls,
+dropping the factory at startup failed all eight cases. Allowing
+a paint alone on reservation failure failed the four missing and
+exception cases.
+
+In 16 private GNOME 48.7 sessions, 96/96 fresh requests started
+one fake job and 0/192 invalid or interrupted requests started one.
+These runs covered camera and try-on on Cairo and GL at scales
+1 and 2, with and without a pause after the paint reply.
+
+The installed launcher still has no trusted Shell channel (#926).
+This change adds no CLI flag or new protocol message.
+
 ##### Launch header and other clients
 
-The [session helper](../../../tests/notice_launch.py) serves
-`/v1/session` over a private Unix socket. The publisher sends
+The publisher sends
 `X-Cachivache-Launch` with this run's synthetic token in the
 WebSocket handshake. The brain attaches the stage and registers
 the client for Undo. Closing the session must remove it.

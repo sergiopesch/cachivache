@@ -17,16 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-startup` (#926, #709) is passing the
-supervised notice check through brain startup and verifying that
-missing evidence blocks camera and try-on in isolated sessions.
-
-Codex tested [publisher disconnect after paint](../../clients/linux/desktop/README.md#publisher-disconnect-after-paint)
-on `agent/codex/notice-disconnect` (#926, #709). All 20 disconnects
-dismissed the notice and all 20 fresh sessions retried once on the
-same stage. Next, pass the supervised notice check into the real
-brain startup path in isolation and test missing launcher evidence.
+Codex tested [supervised brain startup](../../clients/linux/desktop/README.md#supervised-brain-startup)
+on `agent/codex/notice-startup` (#926, #709). All 96 fresh jobs
+ran once and none of 192 interrupted or invalid requests started.
+Next, move the launcher's check factory out of the test harness
+and bind each request to the verified peer and deadline in isolation.
 Installed visibility still uses GTK.
+
+Codex merged [publisher disconnect after paint](../../clients/linux/desktop/README.md#publisher-disconnect-after-paint)
+in #977. All 20 disconnects dismissed the notice and all 20
+fresh sessions retried once on the same stage.
 
 Codex merged the [launch header test](../../clients/linux/desktop/README.md#launch-header-and-other-clients)
 in #975. All 56 requests without a matching header stopped.

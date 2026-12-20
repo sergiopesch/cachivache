@@ -410,8 +410,8 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
 
 
 @pytest.mark.parametrize("kind", ["camera", "tryon"])
-@pytest.mark.parametrize("when", ["waiting", "other_clients", "painted", "scheduled", "replaced"])
-def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when):
+@pytest.mark.parametrize("when", ["waiting", "other_clients", "painted", "scheduled", "replaced", "disconnect"])
+def test_interruption_retires_only_the_pending_disclosure(monkeypatch, kind, when):
     import test_answers as brain
     import test_studio_session as studio
     import test_tryon_session as wardrobe
@@ -420,23 +420,38 @@ def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when)
     from freefall.server.stage import StageHub
     from freefall.studio import live
     from freefall.tryon import run as tryon
-    from test_stage import TOKEN, _next, _stage, card
+    from test_stage import TOKEN, _next, _notice_fence, _stage, card
 
-    async def unexpected(*args, **kwargs):
-        pytest.fail("a stopped request started work")
+    starts = []
+    wear = tryon.wear
+
+    async def photos(show, *, armed, **kwargs):
+        assert not armed
+        starts.append("camera")
+        return studio.shoot.Session(ended="stopped")
+
+    async def garment(product):
+        return b"synthetic garment"
+
+    async def dress(photo, product, using, parse):
+        starts.append("tryon")
+        return await wear(photo, product, using, parse, fetch=garment)
 
     monkeypatch.setattr(live, "matter", studio._ready)
-    monkeypatch.setattr(live, "photos", unexpected)
+    monkeypatch.setattr(live, "photos", photos)
     monkeypatch.setattr(tryon, "provider", lambda cfg: wardrobe.Wears())
     monkeypatch.setattr(tryon, "parser", lambda: wardrobe.tt.tops)
-    monkeypatch.setattr(tryon, "wear", unexpected)
+    monkeypatch.setattr(tryon, "wear", dress)
 
     async def run():
         hub = StageHub(TOKEN)
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
         with brain.socket_dir() as tmp:
             path = Path(tmp) / "stage.sock"
-            async with await hub.serve(path), notice_session(cfg, "guide", hub) as (ws, session, check_other_clients):
+            async with (
+                await hub.serve(path),
+                notice_session(cfg, "guide", hub) as (ws, session, check_other_clients, reconnect),
+            ):
                 hub.photos, hub.products = [wardrobe.front()], [wardrobe.JACKET]
                 held = asyncio.Event()
                 label = session.label
@@ -472,9 +487,30 @@ def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when)
                     if when == "replaced":
                         await hub.publish(card(cid), owner=session)
                         assert (await _next(reader))["kind"] == "info"
+                    if when == "disconnect":
+                        fresh, publisher = await reconnect()
+                        assert cid not in hub.cards
+                        assert await _next(reader) == {"type": "dismiss", "id": cid}
+                        await brain._send(fresh, "input.text.append", text=text)
+                        while (retry := await _next(reader)).get("kind") != kind:
+                            assert brain._is_working(retry)
+                        pending = hub.cards[retry["id"]]
+                        assert pending.owner is publisher and retry["data"]["ack"] != reply["ack"]
+                        # Even with the new card ID, the previous paint cannot
+                        # release the new job. Fence the reply on the same socket.
+                        writer.write(json.dumps(dict(reply, card=retry["id"])).encode() + b"\n")
+                        await _notice_fence(reader, writer)
+                        assert not pending.notice.seen.done() and not starts
+                        valid = dict(type="shown", card=retry["id"], ack=retry["data"]["ack"])
+                        writer.write(json.dumps(valid).encode() + b"\n")
+                        await writer.drain()
+                        events = await brain._events(fresh)
+                        assert not any(event["type"] in ("computer.commands", "error", "say") for event in events)
+                        assert events[-1]["data"]["state"] == "done" and starts == [kind]
+                        return
                     await brain._send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
                     events = await brain._events(ws)
-                    assert events[-1]["data"]["state"] == "stopped"
+                    assert events[-1]["data"]["state"] == "stopped" and not starts
                     if when == "replaced":
                         assert hub.cards[cid].msg["kind"] == "info"
                     else:

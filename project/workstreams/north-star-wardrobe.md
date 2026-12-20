@@ -17,12 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested the [launch header](../../clients/linux/desktop/README.md#launch-header-and-other-clients)
-on `agent/codex/notice-launch` (#926, #709). All 56 requests from
-clients without a matching header stopped. All 28 original jobs
-ran once. Next disconnect the publisher after paint and verify
-that a new session can start a fresh job on the same stage.
+Codex tested [publisher disconnect after paint](../../clients/linux/desktop/README.md#publisher-disconnect-after-paint)
+on `agent/codex/notice-disconnect` (#926, #709). All 20 disconnects
+dismissed the notice and all 20 fresh sessions retried once on the
+same stage. Next, pass the supervised notice check into the real
+brain startup path in isolation and test missing launcher evidence.
 Installed visibility still uses GTK.
+
+Codex merged the [launch header test](../../clients/linux/desktop/README.md#launch-header-and-other-clients)
+in #975. All 56 requests without a matching header stopped.
+All 28 original jobs ran once.
 
 Codex merged [Stop after paint](../../clients/linux/desktop/README.md#stop-after-paint)
 in #973. All 20 Stops dismissed the pending notice and all 20 retries ran once.

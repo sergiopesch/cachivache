@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-launch` (#926, #709) is testing the
+supervised session with its real launch header.
+
 Codex tested [Stop after paint](../../clients/linux/desktop/README.md#stop-after-paint)
 on `agent/codex/notice-stop` (#926, #709). All 20 Stops dismissed
 the pending notice and all 20 retries ran once. Next use the real

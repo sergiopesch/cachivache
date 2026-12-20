@@ -29,12 +29,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--minimise", action="store_true", help="run with the private Shell automation script")
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
+    mode.add_argument("--redraw", choices=("tray", "button"), help="time confirmations on a settled desktop")
     mode.add_argument("--first-switch", choices=("tray", "button"), help="time the first switch without interruption")
     mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
-    switch = "button" if args.minimise else args.first_switch or args.switch
+    switch = "button" if args.minimise else args.redraw or args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
@@ -47,10 +48,18 @@ def main():
     queued = []
     delayed = []
     delay_reply = False
+    replies = []
+    ticks = []
+    paints = {}
 
     # Time native mapping before GTK layout. Do not add a surface watcher
     # or start the two visibility samples from the fixture.
     class TimedStage(stage_window.StageWindow):
+        def _apply(self, effects):
+            if args.redraw and any(effect[0] == "disclosed" for effect in effects):
+                replies.append(time.monotonic_ns())
+            super()._apply(effects)
+
         def _from_page(self, manager, value):
             if delay_reply:
                 msg = stage_page.page_message(value.to_string())
@@ -111,6 +120,23 @@ def main():
         app.do("show_status")
         window = app.window
         wait_for(lambda: window.get_mapped() and window.get_surface().get_mapped())
+        if args.redraw or args.minimise:
+            print("renderer", type(window.get_renderer()).__name__, flush=True)
+        if args.redraw:
+            # Let Status settle once. Observe the existing clock without
+            # requesting a phase or ticking the WebView ourselves.
+            until = time.monotonic() + 1
+            wait_for(lambda: time.monotonic() >= until)
+            clock = window.get_frame_clock()
+            before = clock.connect(
+                "before-paint",
+                lambda c: ticks.append((time.monotonic_ns(), c.get_frame_counter(), time.thread_time_ns())),
+            )
+
+            def painted(c):
+                paints[c.get_frame_counter()] = time.thread_time_ns()
+
+            after = clock.connect_after("after-paint", painted)
         unexpected = []
         window.connect("unmap", lambda *_: unexpected.append("Status closed"))
         stage.window.connect("map", lambda *_: unexpected.append("Separate stage opened"))
@@ -127,6 +153,9 @@ def main():
         assert not app.has_results and not stage._mapped()
         mapped.clear()
         layouts.clear()
+        replies.clear()
+        ticks.clear()
+        paints.clear()
         mark = time.monotonic_ns() // 1000
         stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
         start = time.monotonic_ns()
@@ -168,7 +197,7 @@ def main():
         dismiss(kind)
         assert not events
 
-    resizing = bool(args.resize or switch)
+    resizing = bool(args.resize or (switch and not args.redraw))
     if resizing:
         # Both disclosures fit in the tall window but extend below the
         # short viewport. Resize only while the WebView is hidden.
@@ -203,6 +232,19 @@ def main():
             if events:
                 [(cid, ack, visible, when)] = events
                 assert (cid, ack, visible) == (kind, token, True)
+                if args.redraw:
+                    [reply] = replies
+                    assert start <= reply <= when
+                    frames = [tick for tick in ticks if reply <= tick[0] <= when]
+                    [(first, frame, cpu), (second, _, _)] = frames
+                    assert paints[frame] >= cpu
+                    print(
+                        f"redraw {switch} {kind} reply_us={(reply - start) // 1000} "
+                        f"wait_us={(when - reply) // 1000} total_us={(when - start) // 1000} "
+                        f"first_us={(first - reply) // 1000} redraw_us={(second - first) // 1000} "
+                        f"cpu_us={(paints[frame] - cpu) // 1000}",
+                        flush=True,
+                    )
                 if args.first_switch and not short:
                     [native] = mapped
                     [layout] = layouts
@@ -235,6 +277,10 @@ def main():
             dismiss(kind)
         trials.reverse()
 
+    if args.redraw:
+        clock.disconnect(before)
+        clock.disconnect(after)
+
     def delayed_check(kind, data, change):
         # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
@@ -259,6 +305,11 @@ def main():
         delay_reply = False
         assert stage.view.get_height() > 500 and not events
         if change == "minimise":
+            if kind == "camera":
+                # Let pending WebKit draws drain. With a surface-only
+                # redraw, GTK can keep ticking even while minimised.
+                settle = time.monotonic() + 0.6
+                wait_for(lambda: time.monotonic() >= settle)
             print("minimise", flush=True)
             assert input() == "ok"
         elif change in ("reopen", "both"):

@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims the private Wayland minimise and restore check on
+`agent/codex/notice-minimise` (#709). Keep pending replies private.
+
 Codex fixed [late notice confirmations](../../clients/linux/desktop/README.md#interrupted-visibility-checks)
 on `agent/codex/notice-frames` (#709). Reopening or resizing Results
 blocked 12/12 delayed confirmations. Removing provider shadows

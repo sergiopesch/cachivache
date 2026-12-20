@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop"))
 
-from shell.notice_receipt import NoticeReceipt, NoticeRequest, job_reader  # noqa: E402
+from shell.notice_receipt import NoticeLauncher, NoticeReceipt, NoticeRequest, job_reader  # noqa: E402
 
 
 @pytest.fixture
@@ -406,6 +406,79 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
     with control, launcher, ExitStack() as stack:
         control.setblocking(False)
         launcher.setblocking(False)
+        asyncio.run(run())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("loss", ["none", "local", "peer", "half_close", "during_check"])
+def test_launcher_requires_control_connection_even_with_live_writer(monkeypatch, kind, loss):
+    control, peer = socket.socketpair()
+    checked = []
+
+    def current():
+        checked.append(True)
+        if loss == "during_check":
+            peer.close()
+        return True
+
+    def respond():
+        writer = stack.enter_context(receive_writer(peer))
+        _, received_kind, ack = json.loads(peer.recv(256))
+        assert received_kind == kind
+        writer.write(f"job {ack}\n".encode())
+        # Keep the writer alive. A pipe hangup must not be the reason for refusal.
+        if loss == "local":
+            control.close()
+        elif loss == "peer":
+            peer.close()
+        elif loss == "half_close":
+            peer.shutdown(socket.SHUT_WR)
+
+    with control, peer, ExitStack() as stack:
+        control.setblocking(False)
+        peer.setblocking(False)
+        factory = NoticeLauncher(control, os.getpid(), lambda: time.monotonic() + 5, current, lambda: True)
+        run_notice_session(monkeypatch, kind, factory, respond, loss == "none")
+        assert checked == ([True] if loss in ("none", "during_check") else [])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+def test_factory_pins_each_deadline_and_binding_across_replacement():
+    async def run():
+        deadline = time.monotonic() + 5
+        live = True
+        wrong = NoticeLauncher(control, os.getpid() + 1, lambda: deadline, lambda: True, lambda: live)
+        with pytest.raises(PermissionError):
+            wrong("same", "camera", "wrong")
+        first = NoticeLauncher(control, os.getpid(), lambda: deadline, lambda: True, lambda: live)
+        pending = first("same", "camera", "first")
+        with receive_writer(peer) as old:
+            assert json.loads(peer.recv(256)) == ["same", "camera", "first"]
+            old.write(b"job first\n")
+            deadline = time.monotonic() - 1
+            assert first("same", "camera", "late") is None
+            assert pending() and not pending() and pending.reader.closed
+
+        deadline = time.monotonic() + 5
+        pending = first("same", "tryon", "second")
+        with receive_writer(peer) as old:
+            assert json.loads(peer.recv(256)) == ["same", "tryon", "second"]
+            old.write(b"job second\n")
+            live = False
+            assert first("same", "tryon", "retired") is None
+            replacement = NoticeLauncher(control, os.getpid(), lambda: deadline, lambda: True, lambda: True)
+            fresh = replacement("same", "tryon", "third")
+            with receive_writer(peer) as new:
+                assert json.loads(peer.recv(256)) == ["same", "tryon", "third"]
+                new.write(b"job third\n")
+                assert fresh() and not pending()
+                assert fresh.reader.closed and pending.reader.closed
+
+    control, peer = socket.socketpair()
+    with control, peer:
+        control.setblocking(False)
+        peer.setblocking(False)
         asyncio.run(run())
 
 

@@ -17,7 +17,7 @@ from gi.repository import Gio, GLib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
 from shell.notice_owner import watch_launcher, watch_shell  # noqa: E402
-from shell.notice_receipt import NoticeRequest, verify_peer  # noqa: E402
+from shell.notice_receipt import NoticeLauncher, verify_peer  # noqa: E402
 
 
 ALIAS = "org.example.CachivacheTest.Shell"
@@ -54,19 +54,22 @@ class Launcher:
         self.pid = shell.pid if shell else self.parent
         self.reader = None
 
+    def bind(self, control, binding):
+        self.binding = binding
+        self.reserve = NoticeLauncher(
+            control, self.pid, lambda: self.deadline, lambda: self.matched, partial(self.bound, binding)
+        )
+
     def notice_check(self, card_id, kind, ack):
         assert self.reader is None
-        request = NoticeRequest(
-            self.control, self.pid, self.deadline, lambda: self.matched, partial(self.bound, self.binding)
-        )
-        take = request.reserve_for_job(card_id, kind, ack)
+        take = self.reserve(card_id, kind, ack)
         if take is None:
             return None
 
         # Observe the pipe at the actual decision, even when the session
         # runs straight from shown to job start without a test callback.
         pipe = select.poll()
-        self.reader = reader = request.reader
+        self.reader = reader = take.reader
         self.fd = reader.fileno()
         pipe.register(reader, select.POLLIN)
 
@@ -197,14 +200,14 @@ async def run(bus, headers, shell=None):
             with control, ExitStack() as resources, ExitStack() as watches:
                 address.unlink()
                 control.setblocking(False)
-                launcher.control = control
-                launcher.binding = None
+                binding = None
                 if trial:
                     requests = resources.enter_context(
                         Path(os.environ["NOTICE_HEADERS"]).with_name("requests").open("rb", buffering=0)
                     )
                     assert number == deadline_us == 0
-                    launcher.binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
+                    binding = watches.enter_context(watch_launcher(bus, partial(query, bus), shell, name))
+                launcher.bind(control, binding)
                 fault = "fresh"
                 stage = None
                 while True:
@@ -244,9 +247,10 @@ async def run(bus, headers, shell=None):
                             replacement = json.loads(await asyncio.to_thread(read_header, headers))
                             assert not launcher.binding.live() and replacement != launcher.name
                             watches.close()
-                            launcher.binding = watches.enter_context(
+                            binding = watches.enter_context(
                                 watch_launcher(bus, partial(query, bus), shell, replacement)
                             )
+                            launcher.bind(control, binding)
                             launcher.name = replacement
                         continue
                     header = await asyncio.to_thread(read_header, headers)

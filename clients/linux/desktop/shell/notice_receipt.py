@@ -1,4 +1,4 @@
-"""Offline notice prototype. One outstanding reply on a private Linux pipe."""
+"""Offline notice prototype. One private Linux pipe per publication."""
 
 import asyncio
 import json
@@ -124,7 +124,7 @@ class NoticeRequest:
         self.reader = self._stack.enter_context(job_reader(self._control, self._pid, identity=(card_id, kind, ack)))
         return NoticeReceipt(self.reader, ack, self._deadline, self._current, self._bound, job=True).take
 
-    def reserve_for_job(self, card_id: str, kind: str, ack: str) -> Callable[[], bool] | None:
+    def reserve_for_job(self, card_id: str, kind: str, ack: str) -> "NoticeJob | None":
         """The publishing task must own the job through its final visibility check."""
         owner = asyncio.current_task()
         if owner is None:
@@ -143,14 +143,60 @@ class NoticeRequest:
         timer = owner.get_loop().call_later(max(0, self._deadline - time.monotonic()), self.close)
         self._stack.callback(timer.cancel)
 
-        def check() -> bool:
-            try:
-                return not owner.done() and not owner.cancelling() and take()
-            finally:
-                self.close()
-
-        return check
+        return NoticeJob(self, owner, take)
 
     def close(self) -> None:
         self._spent = True
         self._stack.close()
+
+
+class NoticeJob:
+    """One callable decision. The publishing task owns its reader."""
+
+    def __init__(self, request: NoticeRequest, owner: asyncio.Task, take: Callable[[], bool]):
+        self._request = request
+        self._owner = owner
+        self._take = take
+        self.reader = request.reader
+
+    def __call__(self) -> bool:
+        try:
+            return not self._owner.done() and not self._owner.cancelling() and self._take()
+        finally:
+            self._request.close()
+
+
+class NoticeLauncher:
+    """StageHub factory for one verified launcher connection.
+
+    Use a new factory for each binding. The callbacks must be local and
+    nonblocking. The deadline is an absolute monotonic time, sampled once
+    per publication. The session's own deadline still applies independently.
+    """
+
+    def __init__(
+        self,
+        control: socket.socket,
+        launcher_pid: int,
+        deadline: Callable[[], float],
+        current: Callable[[], bool],
+        bound: Callable[[], bool],
+    ):
+        self._control = control
+        self._pid = launcher_pid
+        self._deadline = deadline
+        self._current = current
+        self._bound = bound
+
+    def _live(self) -> bool:
+        # A queued pipe reply can outlive the descriptor socket. Check
+        # that connection too, even if the peer still holds the writer.
+        if not self._bound() or self._control.fileno() < 0:
+            return False
+        channel = select.poll()
+        channel.register(self._control, select.POLLRDHUP)
+        return not channel.poll(0)
+
+    def __call__(self, card_id: str, kind: str, ack: str) -> NoticeJob | None:
+        request = NoticeRequest(self._control, self._pid, self._deadline(), self._current, self._live)
+        return request.reserve_for_job(card_id, kind, ack)

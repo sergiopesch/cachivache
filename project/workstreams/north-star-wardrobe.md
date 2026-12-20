@@ -17,15 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-source` (#926, #709) is starting Shell
-checks from actual publications in the supervised session.
+Codex tested [starting the watch from publication](../../clients/linux/desktop/README.md#starting-the-watch-from-publication)
+on `agent/codex/notice-source` (#926, #709). Shell received no
+advance request from GTK. All 80 fresh jobs started and all 200
+invalid requests stayed blocked. Next test an overlap that ends
+before Shell processes the socket event. The fixture still delays
+rendering until Shell responds. The installed app uses GTK alone.
 
-Codex tested [covered notices in supervised sessions](../../clients/linux/desktop/README.md#notices-painted-under-a-pinned-window)
-on `agent/codex/notice-covered` (#926, #709). All 40 hidden
-notices stayed blocked even after uncovering and a raw GTK reply.
-The installed app still uses GTK alone. Next let the private
-launcher start checks from real publications without relying
-on the fixture to announce each upcoming notice.
+Codex merged [covered notices in supervised sessions](../../clients/linux/desktop/README.md#notices-painted-under-a-pinned-window)
+in #961. All 40 hidden notices stayed blocked even after uncovering
+and a raw GTK reply.
 
 Codex tested [launcher recovery](../../clients/linux/desktop/README.md#recovering-from-launcher-disconnection)
 in #959 (#926, #709). Losing the auxiliary connection after the

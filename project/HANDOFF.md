@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 16:49 UTC by Codex.
+Updated 2026-12-20 17:20 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -125,11 +125,13 @@ Updated 2026-12-20 16:49 UTC by Codex.
   check before publishing). Codex merged #955 (notice identity
   travels with the writer) and #957 (supervised camera and try-on
   sessions). Codex merged #959 (fresh notices on reconnection).
-  On `agent/codex/notice-covered` (#926), no hidden notice started
-  work after uncovering in 40 trials. All 20 following fresh requests
-  ran. The installed app still uses GTK alone. Codex has CI, merge
-  and starting checks directly from notice publication. Claude has
-  review and spoken replay.
+  Codex merged #961 (hidden notices stay blocked after uncovering).
+  On `agent/codex/notice-source` (#926), Shell started watching
+  when the publication socket became readable. In 20 complete
+  sessions, 80/80 fresh and 0/200 invalid requests started fake jobs.
+  The installed app still uses GTK alone. Codex has CI, merge and
+  checking for overlap before Shell handles the socket event.
+  Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2608,4 +2610,12 @@ Updated 2026-12-20 16:49 UTC by Codex.
   that trusted GTK alone started a fake job. No install.
 - Codex has CI, merge and publication checks without advance test
   signals. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 17:20 UTC, Codex
+- Merged #961. On `agent/codex/notice-source` (#926), Shell rejected
+  advance GTK requests and blocked 40/40 hidden replies. One timing
+  miss passed on rerun with the original deadline. No install.
+- Codex has CI, merge and coverage before Shell receives the notice.
+  Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

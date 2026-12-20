@@ -17,11 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex checked [Status page switches](../../clients/linux/desktop/README.md#switching-from-status-to-results)
+on `agent/codex/notice-switch` (#709). With #906, both the tray action
+and Results button kept the shared window open. All 80 tall notices
+confirmed, with no confirmations for clipped or withdrawn notices.
+Check what delays the first GTK layout during Status startup next.
+
 Codex checked [resized notices](../../clients/linux/desktop/README.md#reopening-at-a-different-height)
-on `agent/codex/notice-layout` (#709). Wait for GTK layout after mapping,
+in #906 (#709). Wait for GTK layout after mapping,
 including when a notice replaces a just-opened answer. On private GNOME
 48.7, tall confirmations rose from 48/160 to 160/160. Short confirmations
-fell from seven to zero. Check switches within an already open window next.
+fell from seven to zero.
 
 Codex compared [first notice timings](../../clients/linux/desktop/README.md#timing-the-first-notice)
 in #904 (#709). In 40 private GNOME 48.7 pairs,

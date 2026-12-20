@@ -299,6 +299,57 @@ unexpected confirmations were synthetic camera notices. A reply can
 reach GTK after the height has changed even if WebKit sampled the old
 size. Keep both visibility checks and the final native mapping check.
 
+#### Switching from Status to Results
+
+In the [private Wayland check](#notice-visibility-on-wayland), append
+`--switch button` to the Python invocation. Repeat with `--switch tray`.
+The first uses the window's Results toggle. The second calls the app's
+Show results and Show status actions directly. Neither injects input.
+
+Keep Status open while changing the window height. The test waits for
+Status to resize, delivers a synthetic notice without a reveal request,
+then checks that Results is still hidden. Each pair starts by opening
+and leaving Results in the same turn and withdrawing that notice before
+paint. The next notice reuses its ID with a fresh token. Only the tall
+notice should confirm. Switching must reuse the mapped window throughout.
+
+On a 1366 × 960 software display with GNOME 48.7, we ran two rounds per
+control, reversing revision order in round two. Use the same fixture
+with `stage_window.py` from e01bec9e to reproduce the failures before
+#906. Each row covers 40 tall and 40 short switches. The `resize` lines
+time the action through the paint reply, including withheld confirmations.
+Times are median / nearest-rank p95 in ms.
+
+| Control | GTK waits for layout | Tall confirmed | Short confirmed | Wrong height | Reply time (ms) |
+| --- | --- | --- | --- | --- | --- |
+| Button | No | 12/40 | 10/40 | 32 | 18.92 / 26.73 |
+| Button | Yes | 40/40 | 0/40 | 0 | 48.14 / 59.30 |
+| Tray action | No | 28/40 | 27/40 | 57 | 18.11 / 30.91 |
+| Tray action | Yes | 40/40 | 0/40 | 0 | 48.91 / 65.90 |
+
+The old code sometimes replied before the WebView had any height.
+In one tray run, all 40 replies arrived at height zero. With #906,
+all 80 interrupted notices stayed silent. The first timed switch in
+each fresh session took 442–686 ms. In a separate timing check, the
+delay was mostly between mapping the WebView and GTK layout.
+
+To isolate that interval, we used a disposable copy of `--switch button`
+with one pair per fresh session. We timed the first tall try-on from
+the toggle to confirmation and recorded the existing map timestamp and
+entry to `_laid_out` with the same monotonic clock. We alternated run
+order for 20 pairs of sessions during the offline suite. In half the
+sessions we let Status run for one second after its surface mapped,
+before the test and its timer started.
+
+| When the test starts | Map to layout, median / p95 (ms) | Toggle to confirmation, median / p95 (ms) |
+| --- | --- | --- |
+| Immediately | 484.11 / 681.43 | 526.05 / 730.07 |
+| After one second on Status | 6.01 / 10.18 | 38.03 / 44.43 |
+
+All 40 tall notices confirmed. The one-second pause isolates startup costs.
+It would add latency in the app. These software timings cannot establish
+when the pixels appeared on a physical display.
+
 ### Status window check
 
 The Linux CI job runs this check in both normal and high contrast on

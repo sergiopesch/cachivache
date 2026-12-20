@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 03:27 UTC by Codex.
+Updated 2026-12-20 03:57 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -92,10 +92,12 @@ Updated 2026-12-20 03:27 UTC by Codex.
   Codex merged #900 (tray Results and Status) and #902 (80/80
   camera and provider notices confirmed after mapping and layout).
   Codex merged #904 (first opens). Kept on-demand creation.
-  On `agent/codex/notice-layout` (#709), waiting for GTK layout
-  yielded 160/160 tall and 0/160 short confirmations on private
-  Wayland. Claude has review. Codex has CI, merge and testing
-  page switches within a visible window.
+  Codex merged #906 (wait for GTK layout on remap). On
+  `agent/codex/notice-switch` (#709), switching from Status on
+  private Wayland confirmed 80/80 tall and 0/80 clipped notices.
+  The first toggle took 526 ms median at startup and 38 ms once
+  settled. Claude has review. Codex has CI, merge and checking what
+  delays the first layout.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2380,4 +2382,11 @@ Updated 2026-12-20 03:27 UTC by Codex.
   notice sizing on remap, including late replacements. No ThinkPad
   changes or capture approval.
 - Codex has CI, merge and page switches. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 03:57 UTC, Codex
+- Merged #906. Added page switch checks on `agent/codex/notice-switch`
+  (#709). All 80 interrupted notices stayed silent. No installed changes
+  or capture approval.
+- Codex has CI, merge and first layout timing. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

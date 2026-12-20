@@ -3322,6 +3322,22 @@ class Session:
         self.remember(t, card["data"]["text"])
         return True
 
+    @contextlib.asynccontextmanager
+    async def _disclosure(self, cid, ack):
+        """Keep Stop tied to this publication until the child spends its paint."""
+        stage = self.stage
+        seen = stage.expect_shown(cid, ack)
+        try:
+            yield seen
+        except asyncio.CancelledError:
+            # Stop can interrupt the paint wait, the label or job scheduling.
+            # A replacement or a job that already took the notice owns its card.
+            with suppress(Exception):
+                await stage.dismiss(cid, notice=seen)
+            raise
+        finally:
+            seen.cancel()
+
     async def _photo(self, t):
         """ "Take my picture" (ADR 0004 step B): the camera card leads him
         through three poses hands-free, then the studio view shows the
@@ -3391,8 +3407,7 @@ class Session:
         first = camera_card(Shutter(armed=False).view, cid)
         ack = secrets.token_hex(8)
         first["data"]["ack"] = ack
-        seen = self.stage.expect_shown(cid, ack)
-        try:
+        async with self._disclosure(cid, ack) as seen:
             if not await publish(first, first=True):
                 return await refuse("Photos need the Cachivache window: open the desktop app.")
             try:
@@ -3405,34 +3420,32 @@ class Session:
                 return await refuse("The camera instructions were not visible. The camera stayed off.")
             if not visible or closed:
                 return await ended_quietly("Capture closed.")
-        finally:
-            seen.cancel()
-        await self.label("Camera")
-        if closed or self.stage.was_closed(cid):
-            # Closed while the label went out, before any capture existed to
-            # cancel: the camera is never opened.
-            return await ended_quietly("Capture closed.")
+            await self.label("Camera")
+            if closed or self.stage.was_closed(cid):
+                # Closed while the label went out, before any capture existed to
+                # cancel: the camera is never opened.
+                return await ended_quietly("Capture closed.")
 
-        async def capture():
-            # Check inside the job so the label and task scheduling cannot
-            # carry an earlier confirmation past a mask or disconnect.
-            if not await self.stage.take_shown(cid, seen, deadline):
-                raise asyncio.CancelledError
-            return await live.photos(show, armed=False, note=lambda line: log(f"task {t.id} photo: {line}"))
+            async def capture():
+                # Check inside the job so the label and task scheduling cannot
+                # carry an earlier confirmation past a mask or disconnect.
+                if not await self.stage.take_shown(cid, seen, deadline):
+                    raise asyncio.CancelledError
+                return await live.photos(show, armed=False, note=lambda line: log(f"task {t.id} photo: {line}"))
 
-        job = asyncio.ensure_future(capture())
-        try:
-            done = await job
-        except asyncio.CancelledError:
-            if asyncio.current_task().cancelling():
-                raise  # Stop: the capture was cancelled with this task and closes the camera
-            # The card was closed, or no window shows it any more: the
-            # capture ended itself and the camera is released.
-            return await ended_quietly("Capture closed.")
-        except (live.NotReady, CameraError) as exc:
-            with suppress(Exception):
-                await self.stage.dismiss(cid)  # the camera card gives way to the notice
-            return await refuse(str(exc) if isinstance(exc, live.NotReady) else f"The camera did not work: {exc}")
+            job = asyncio.ensure_future(capture())
+            try:
+                done = await job
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise  # Stop: the capture was cancelled with this task and closes the camera
+                # The card was closed, or no window shows it any more: the
+                # capture ended itself and the camera is released.
+                return await ended_quietly("Capture closed.")
+            except (live.NotReady, CameraError) as exc:
+                with suppress(Exception):
+                    await self.stage.dismiss(cid)  # the camera card gives way to the notice
+                return await refuse(str(exc) if isinstance(exc, live.NotReady) else f"The camera did not work: {exc}")
         looks = sorted(done.look_ms)
         log(
             f"task {t.id} photo: ended={done.ended} photos={len(done.photos)} frames={done.frames}"
@@ -3524,8 +3537,7 @@ class Session:
         # which provider his photo goes to. A written socket is not that; the
         # window must answer that it painted this card. No answer, no upload.
         ack = secrets.token_hex(8)
-        seen = self.stage.expect_shown(cid, ack)
-        try:
+        async with self._disclosure(cid, ack) as seen:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:
@@ -3545,34 +3557,32 @@ class Session:
                 return await refuse(
                     "The Cachivache window did not show where your photo would go, so nothing was sent."
                 )
-        finally:
-            seen.cancel()
-        await self.label("Trying on")
-        if closed:
-            log(f"task {t.id} try-on: closed before anything was sent")
-            return await self._answer_finished(t)
+            await self.label("Trying on")
+            if closed:
+                log(f"task {t.id} try-on: closed before anything was sent")
+                return await self._answer_finished(t)
 
-        async def wear():
-            async with asyncio.timeout(self._left(started)):
-                if not await self.stage.take_shown(cid, seen, deadline):
-                    raise asyncio.CancelledError
-                return await tryon.wear(photo, product, using, parse)
+            async def wear():
+                async with asyncio.timeout(self._left(started)):
+                    if not await self.stage.take_shown(cid, seen, deadline):
+                        raise asyncio.CancelledError
+                    return await tryon.wear(photo, product, using, parse)
 
-        job = asyncio.ensure_future(wear())
-        try:
-            worn = await job
-        except asyncio.CancelledError:
-            if asyncio.current_task().cancelling():
-                raise
-            log(f"task {t.id} try-on: closed")
-            return await self._answer_finished(t)
-        except (TimeoutError, TryOnError) as exc:
-            with suppress(Exception):
-                await self.stage.dismiss(cid)  # the notice takes the sending card's place
-            if isinstance(exc, TimeoutError):
-                return await refuse("The try-on took too long.")
-            text = str(exc)
-            return await refuse(text[0].upper() + text[1:] if text else "The try-on failed.")
+            job = asyncio.ensure_future(wear())
+            try:
+                worn = await job
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
+                log(f"task {t.id} try-on: closed")
+                return await self._answer_finished(t)
+            except (TimeoutError, TryOnError) as exc:
+                with suppress(Exception):
+                    await self.stage.dismiss(cid)  # the notice takes the sending card's place
+                if isinstance(exc, TimeoutError):
+                    return await refuse("The try-on took too long.")
+                text = str(exc)
+                return await refuse(text[0].upper() + text[1:] if text else "The try-on failed.")
         card = tryon_card(product, worn, cid)
         if not await publish(card):
             log(f"task {t.id} try-on: closed before the result")

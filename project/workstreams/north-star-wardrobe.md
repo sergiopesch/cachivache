@@ -17,16 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking the Shell owner when the desktop supervisor starts
-the hub on `agent/codex/notice-owner` (#926, #709).
+Codex tested [Shell identity under the desktop supervisor](../../clients/linux/desktop/README.md#shell-identity-under-the-desktop-supervisor)
+on `agent/codex/notice-owner` (#926, #709). The hub checked the
+Shell bus owner independently of GTK. Replacing a private alias on
+the same PID blocked queued jobs while the old connection stayed
+alive. Next watch ownership continuously from before lookup through
+job start. Test loss and restoration between checks and require a
+new binding after loss. The installed app still uses GTK alone.
 
 Codex tested [one pipe per notice](../../clients/linux/desktop/README.md#one-pipe-per-notice)
-on `agent/codex/notice-channel` (#926, #709). The private Shell
-withdrew 20/20 covered jobs and allowed all 20 fresh requests on
-the same connections. Next test the desktop supervisor launching
-the brain. Bind the writer to the Shell bus owner independently of
-the parent PID and refuse work on owner change. The installed app
-still uses GTK alone.
+in #947 (#926, #709). The private Shell withdrew 20/20 covered
+jobs and allowed all 20 fresh requests on the same connections.
 
 Codex bound [out-of-order notice checks](../../clients/linux/desktop/README.md#out-of-order-notice-replies)
 to each publication in #945 (#926, #709). In six socket trials,

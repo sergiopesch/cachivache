@@ -937,8 +937,8 @@ Shell launches a [separate stage hub](tests/notice_process.py) for
 each synthetic update. Only that child reads its job pipe. The GTK
 process receives the card over a temporary Unix socket and replies
 through StageLink. Shell waits for the hub to receive `shown` before
-the interruption. A signal releases the waiting child even if the
-writer has gone away. The child asks the bus for the launcher's
+the interruption. A separate control message releases the waiting
+child even if the writer has gone away. The child asks the bus for the launcher's
 process ID again, checks the original socket and deadline and reads
 the one-use job record. No camera or provider is involved.
 
@@ -969,7 +969,7 @@ test cannot detect coverage after the final poll (#926).
 #### Repeating notices on one hub
 
 Repeat the [separate hub test](#checking-a-notice-in-a-separate-hub-process)
-with `NOTICE_JOB=reuse` and then `NOTICE_JOB=loss`. Each run keeps
+with `NOTICE_JOB=reuse`, `NOTICE_JOB=loss` and `NOTICE_JOB=owner`. Each run keeps
 one hub process, stage connection and card ID for eight updates.
 Check for eight `process` lines and `Notice delivery checks passed`.
 
@@ -982,25 +982,41 @@ those bytes still unread before it handles the next header.
 
 ##### One pipe per notice
 
-In `process`, `reuse` and `loss`, Shell connects to a temporary
+In all four modes Shell connects to a temporary
 Unix socket before giving GTK the stage address. Shell checks the
 hub PID. The hub unlinks the socket and checks the peer PID and
-user against its parent and effective user before each transfer.
+user before each transfer. Only `process` uses the parent PID.
 [The hub](shell/notice_receipt.py) keeps a nonblocking reader and
 passes just the writer to Shell with `SCM_RIGHTS`. It closes its
 own writer before announcing the update number. Otherwise a buffered
 positive reply could still look live after Shell withdrew it.
-Headers travel on stdin, separate from the job records.
+Headers travel separately from job records.
+
+##### Shell identity under the desktop supervisor
+
+In `reuse`, `loss` and `owner`, GTK starts the synthetic hub with
+the desktop [supervisor](cachivache_desktop/services.py). The
+supervisor owns stdin and logs stdout, so Shell sends test headers
+over a second Unix socket in a temporary directory. GTK reports
+the service PID and header socket to Shell. No job writer goes to GTK.
+
+Before reading a header the hub [looks up the unique owner](shell/notice_owner.py)
+of `org.gnome.Shell` on the private session bus, gets its PID and
+checks the owner again. Both sockets must belong to that process
+and the same user. The hub checks the original bus identities before
+each writer transfer and again after GTK's reply, before job start.
+A failed owner check retires the binding.
 
 | Private GNOME 48.7, Cairo and GL, scales 1 and 2 | Camera starts | Try-on starts |
 | --- | --- | --- |
-| Fresh at launch | 20/20 | 20/20 |
+| Fresh at launch | 30/30 | 30/30 |
 | Fresh after overlap (`reuse`) | 10/10 | 10/10 |
-| Fresh after stale evidence (`loss`) | 10/10 | 10/10 |
-| Cancelled or replaced | 0/40 | 0/40 |
-| Missing, stale or expired | 0/60 | 0/60 |
+| Fresh after stale evidence (`loss` and `owner`) | 20/20 | 20/20 |
+| Cancelled or replaced | 0/60 | 0/60 |
+| Missing, stale or expired | 0/90 | 0/90 |
 | Covered and uncovered (`reuse` only) | 0/10 | 0/10 |
 | Launcher name gone (`loss` only) | 0/10 | 0/10 |
+| New owner in the same process (`owner` only) | 0/10 | 0/10 |
 
 In `reuse`, coverage closes only the seventh writer. Expect
 `overlap result 1 1 1 0` then `fresh result 1 1 0 1` on the same
@@ -1009,10 +1025,16 @@ D-Bus connection that identified it to the hub. The pipe stays open
 with a positive record and the result is `1 0 0 0`. Skipping the
 identity check allowed that job to start in a separate control.
 
-**Offline only.** This fixture serialises updates and Shell launches
-the hub directly. The desktop supervisor launches the installed brain,
-so the parent PID cannot identify Shell there. Binding the real Shell,
-rebinding after loss and coverage after the final poll remain open (#926).
+In `owner`, Shell transfers a private test alias to a second
+connection in the same process. The original connection and
+writer stay open. The real Shell name stays in place and the hub
+checks both names. Expect `owner result 1 0 0 0`. A separate control
+that checked only the PID returned `1 1 0 1` for both notice kinds.
+
+**Offline only.** The installed brain still lacks this channel.
+The test assumes the original Shell bus owner is trusted. Checks
+can miss an owner change that reverses between lookups or coverage
+after the last poll. Rebinding after loss remains open (#926).
 
 #### Out-of-order notice replies
 

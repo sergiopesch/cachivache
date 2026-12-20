@@ -28,12 +28,13 @@
     }
   }, { threshold: 0.5 });
 
-  document.addEventListener("visibilitychange", () => {
+  function observeHeadings() {
     headings.disconnect();
     if (!document.hidden) {
       for (const slot of slots.values()) if (slot.heading) headings.observe(slot.heading);
     }
-  });
+  }
+  document.addEventListener("visibilitychange", observeHeadings);
 
   function withDismiss(card) {
     const actions = (card.actions || []).filter(a => a.id !== "dismiss");
@@ -508,6 +509,7 @@
   });
 
   window.cachivacheStage = {
+    observeHeadings,
     receive(msg) {
       if (!msg || typeof msg !== "object") return;
       if (msg.type === "card") card(msg);

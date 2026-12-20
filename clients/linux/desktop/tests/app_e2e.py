@@ -126,7 +126,7 @@ def prop(name):
     return v.unpack()[0]
 
 
-def labels():
+def rows():
     _rev, (_r, _p, children) = client.call_sync(
         item["name"],
         "/MenuBar",
@@ -138,17 +138,18 @@ def labels():
         2000,
         None,
     ).unpack()
-    return {c[1].get("label"): c[0] for c in children if "label" in c[1]}
+    return {props["label"]: (row_id, props["enabled"]) for row_id, props, _ in children if "label" in props}
 
 
 def click(label):
-    ids = labels()
+    row_id, enabled = rows()[label]
+    assert enabled, label
     client.call_sync(
         item["name"],
         "/MenuBar",
         "com.canonical.dbusmenu",
         "Event",
-        GLib.Variant("(isvu)", (ids[label], "clicked", GLib.Variant("s", ""), 0)),
+        GLib.Variant("(isvu)", (row_id, "clicked", GLib.Variant("s", ""), 0)),
         None,
         0,
         2000,
@@ -166,7 +167,7 @@ def wait(cond, what, timeout=10):
             pass
         time.sleep(0.05)
     raise AssertionError(
-        f"timed out waiting for {what}; icon={prop('IconName') if 'name' in item else None} menu={list(labels()) if 'name' in item else None}"
+        f"timed out waiting for {what}; icon={prop('IconName') if 'name' in item else None} menu={list(rows()) if 'name' in item else None}"
     )
 
 
@@ -186,6 +187,7 @@ def remember_client():
 check_stage = "--check-stage" in sys.argv
 stage_loaded = threading.Event()
 stage_refs = {}
+mapped_pages = []
 
 
 def check_quiet_errors():
@@ -217,10 +219,27 @@ def check_quiet_errors():
         for action in ("start", "restart", "pause", "resume", "logs", "keys"):
             assert not app.lookup_action(action).get_enabled()
             app.do(action)
+        app.do("show_results")
         notify.assert_not_called()
         assert app.lookup_action("show").get_enabled()
         app.do("show")
         notify.assert_called_once_with("status", ANY)
+
+
+def check_stale_results():
+    app = CachivacheApp(None)
+    app.stage_window = Mock()
+    with patch.object(app, "show_window") as show:
+        app._stage_results(True, unread=1)
+        app._stage_results(False, unread=0)
+        app.do("show_results")  # after Stop
+        app.stage_window.state.results = set()
+        app._stage_results(True, unread=0)  # between eviction and replacement
+        app.do("show_results")
+        app.stage_window.state.results = {"c_next"}
+        app.quitting = True
+        app.do("show_results")
+        show.assert_not_called()
 
 
 def check_stage_reload():
@@ -281,6 +300,11 @@ def watch_stage():
     stage = app.stage_window if app else None
     if stage is None or not stage.state.loaded:
         return GLib.SOURCE_CONTINUE
+
+    def added(_app, window):
+        window.connect("map", lambda w: mapped_pages.append(w.pages.get_visible_child_name()))
+
+    app.connect("window-added", added)
     stage_refs.update(
         window=stage.window.weak_ref(),
         view=stage.view.weak_ref(),
@@ -289,6 +313,21 @@ def watch_stage():
     )
     stage_loaded.set()
     return GLib.SOURCE_REMOVE
+
+
+def open_page(label, page):
+    opened = threading.Event()
+
+    def check():
+        window = Gio.Application.get_default().window
+        if window and window.get_mapped() and window.pages.get_visible_child_name() == page:
+            opened.set()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+
+    click(label)
+    GLib.timeout_add(25, check)
+    assert opened.wait(5), f"{label} did not open {page}"
 
 
 def drive():
@@ -303,8 +342,8 @@ def drive():
                 svg = icons / f"{icon_name(phase, has_results=available)}.svg"
                 assert svg.is_file(), f"Panel cannot find {svg.name} in {icons}"
         wait(lambda: prop("IconName").endswith("-idle-symbolic"), "the idle icon")
-        wait(lambda: "✓ “open firefox please” 0.8 s" in labels(), "the finished request in the menu")
-        wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in labels(), "the ready line")
+        wait(lambda: "✓ “open firefox please” 0.8 s" in rows(), "the finished request in the menu")
+        wait(lambda: "Ready: Hold Super+T to talk · tap for hands-free" in rows(), "the ready line")
         assert port_open(brain_port), "brain not started"
         assert len(list((tmp / "cachivache").glob("launch-*.token"))) == 1, "expected a private launch token"
         log = (tmp / "state" / "cachivache" / "logs" / "client.log").read_text()
@@ -313,17 +352,18 @@ def drive():
         # the tray. The dot follows a phase change until the last result goes.
         GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=2))
         wait(lambda: prop("IconName") == icon_name(Phase.IDLE, has_results=True), "ready with results")
-        assert "Show Cachivache · 2 unread" in labels()
+        result_id, enabled = rows()["Show results (2)"]
+        assert enabled and rows()["Show status"] == (10, True)
         assert prop("Status") == "Active"
         remember_client()
         click("Pause listening")
         wait(lambda: prop("IconName") == icon_name(Phase.PAUSED, has_results=True), "muted with results")
         GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(True, unread=0))
-        wait(lambda: "Show Cachivache · Results available" in labels(), "read cards remain available")
+        wait(lambda: rows().get("Show results") == (result_id, True), "read cards remain available")
         assert prop("IconName") == icon_name(Phase.PAUSED)
         GLib.idle_add(lambda: Gio.Application.get_default()._stage_results(False, unread=0))
         wait(lambda: prop("IconName").endswith("-muted-symbolic"), "the paused icon")
-        wait(lambda: "Show Cachivache" in labels(), "last card retired")
+        wait(lambda: rows().get("Show results") == (result_id, False), "last card retired")
         wait(lambda: not clients[0].exists(), "the client to stop")
         assert port_open(brain_port), "pause must keep the brain warm"
         click("Resume listening")
@@ -334,7 +374,26 @@ def drive():
         assert "--background" in auto.read_text()
         remember_client()
         if check_stage:
-            assert stage_loaded.wait(10), "expected the WebKit stage to load before Quit"
+            assert stage_loaded.wait(10)
+
+            # Reopen the same window. On Wayland the WebView can become
+            # visible before the native surface catches up on remap.
+            def deliver(msg):
+                Gio.Application.get_default().stage_window.show(msg)
+
+            for i in range(3):
+                cid = f"c_test_{i}"
+                answer = dict(type="card", id=cid, kind="answer", state="ready", title="Answer", data={"text": "Test"})
+                GLib.idle_add(deliver, answer)
+                wait(lambda: rows().get("Show results (1)") == (result_id, True), "unread answer")
+                open_page("Show results (1)", "results")
+                wait(lambda: rows().get("Show results") == (result_id, True), "viewed answer")
+                if i < 2:
+                    GLib.idle_add(deliver, {"type": "dismiss", "id": cid})
+                    wait(lambda: rows().get("Show results") == (result_id, False), "dismissal")
+            open_page("Show status", "status")
+            open_page("Show results", "results")
+            assert mapped_pages == ["results"] * 3, mapped_pages
         click("Quit Cachivache")
     except BaseException as e:  # noqa: BLE001
         errors.append(e)
@@ -361,6 +420,7 @@ try:
     if check_stage:
         retained = [name for name, ref in stage_refs.items() if ref() is not None]
         assert not retained, f"Quit retained stage objects: {retained}"
+    check_stale_results()
     check_stage_reload()
     check_quiet_errors()
     print("app e2e: OK")

@@ -114,6 +114,9 @@ def main():
         stage.show(result | {"id": "another"})
         wait_for(lambda: not stage.state.arrived)
         assert status.results.get_active()
+        # A WebView can map before its Wayland surface. This positive
+        # control needs a visible notice on both paint callbacks.
+        wait_for(stage._mapped)
         stage.show(notice)
         wait_for(lambda: bool(reported))
         assert reported.pop() == ("tryon", "synthetic")
@@ -134,7 +137,7 @@ def main():
         wait_for(lambda: time.monotonic() >= deadline)
         assert not reported
         app.show_window()
-        wait_for(lambda: status.get_mapped())
+        wait_for(lambda: status.get_mapped() and status.get_surface().get_mapped())
         assert not stage.view.get_mapped() and not reported
         status.results.set_active(True)
         wait_for(lambda: bool(reported))

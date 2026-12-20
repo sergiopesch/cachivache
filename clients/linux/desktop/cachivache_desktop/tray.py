@@ -299,4 +299,9 @@ class Tray:
             return
         item = self._by_id(item_id)
         if item and item.action and item.enabled:
-            GLib.idle_add(lambda: (self.on_action(item.action), False)[1])
+            # The bus reply is already sent. Handle page choices in order,
+            # before a mask and replay can redirect an idle click to new cards.
+            if item.action in ("show_results", "show_status"):
+                self.on_action(item.action)
+            else:
+                GLib.idle_add(lambda: (self.on_action(item.action), False)[1])

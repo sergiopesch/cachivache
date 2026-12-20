@@ -292,6 +292,16 @@ class CachivacheApp(BaseApp):
         sup = self.supervisor
         if action == "show":
             self.show_window()
+        elif action == "show_results":
+            # Availability can outlive the last card during a notice swap.
+            stage = self.stage_window
+            if not self.quitting and self.has_results and stage is not None and stage.state.results:
+                self.show_window(results=True)
+        elif action == "show_status" and not self.quitting:
+            # Only the explicit menu choice switches away from a visible card.
+            if self.window is not None:
+                self.window.results.set_active(False)
+            self.show_window()
         elif action == "dismiss_results":
             if self.stage_window is not None:
                 self.stage_window.dismiss_all()

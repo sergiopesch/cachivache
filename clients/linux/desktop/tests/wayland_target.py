@@ -138,8 +138,20 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
             if self.state.results != {"c_timed"} or self.state.unread != 1 or "c_timed" not in self.state.arrived:
                 raise RuntimeError("expected a hidden answer awaiting its first paint")
             self.open_paint = None
+            row = next(item for item in app.tray.items if item.label == "Show results (1)")
+            bus = app.get_dbus_connection()
             self.open_start = GLib.get_monotonic_time()
-            app.show_window(results=True)
+            bus.call(
+                bus.get_unique_name(),
+                "/MenuBar",
+                "com.canonical.dbusmenu",
+                "Event",
+                GLib.Variant("(isvu)", (row.id, "clicked", GLib.Variant("s", ""), 0)),
+                None,
+                Gio.DBusCallFlags.NONE,
+                1000,
+                None,
+            )
 
         def _apply(self, effects):
             super()._apply(effects)

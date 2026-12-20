@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 01:18 UTC by Codex.
+Updated 2026-12-20 02:05 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,14 +85,15 @@ Updated 2026-12-20 01:18 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879, #881, #883, #885, #887, #889, #891, #893 and #895 (#709).
+  #875, #877, #879, #881, #883, #885, #887, #889, #891, #893, #895 and #898 (#709).
   A new GTK window took focus in 20/20 private GNOME 50.2 runs.
   The Shell label kept focus unchanged. Stop and one-pixel overlap
   before confirmation kept all answers unread in 64/64 WebKit trials.
-  On `agent/codex/stage-startup` (#709), opening an unread answer
-  took 31.81/44.43 ms with the current font and 37.58/48.60 ms without
-  the body font (median/p95). Kept the font. Claude has review.
-  Codex has CI, merge and first frame timing on explicit open.
+  On `agent/codex/tray-results` (#709), Show results opens cards
+  directly. Show status keeps them available. Fresh heading checks
+  cleared the dot in 40/40 rapid opens across GNOME 48.7 and 50.2.
+  Claude has review. Codex has CI, merge and follow-up on provider
+  notices that paint before a Wayland remap completes.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2348,3 +2349,12 @@ Updated 2026-12-20 01:18 UTC by Codex.
 - Claude has review and spoken replay. Codex has CI, merge and
   first frame timing. No installed changes or capture approval.
   Sergio has #13, #188 and #531.
+
+## 2026-12-20 02:05 UTC, Codex
+- Merged #898. On `agent/codex/tray-results` (#709), split the tray
+  choices and fixed missed reads on remap. The first Results frame
+  took 33.34/49.08 ms in private GNOME 50.2 (median/p95).
+- Claude has review and spoken replay. Codex has CI, merge and
+  early notice timing. An unmapped notice still cannot confirm.
+  No installed changes or capture approval. Sergio has #13, #188
+  and #531.

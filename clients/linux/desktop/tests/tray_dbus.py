@@ -58,7 +58,17 @@ bus.register_object("/StatusNotifierWatcher", iface, watcher_call, None, None)
 
 status = Status(phase=Phase.IDLE, talk_keys="Super+T")
 tray = Tray(APP_ID, "Cachivache", actions.append, lambda: actions.append("activate"))
+# Deliver page choices before the next main-loop turn can replay other
+# cards. A cached click on the now disabled row must do nothing.
+items = build(status, False, True, has_results=True, unread=1)
+tray.update(icon_name(status.phase, has_results=True), False, "Cachivache", status.hint, items)
+results = next(i.id for i in items if i.label == "Show results (1)")
+tray._event(results, "clicked")
+tray._event(next(i.id for i in items if i.label == "Show status"), "clicked")
 tray.update(icon_name(status.phase), False, "Cachivache", status.hint, build(status, False, True))
+tray._event(results, "clicked")
+assert actions == ["show_results", "show_status"], actions
+actions.clear()
 Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher", Gio.BusNameOwnerFlags.NONE, None, None)
 
 

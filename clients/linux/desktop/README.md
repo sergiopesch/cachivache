@@ -350,6 +350,59 @@ All 40 tall notices confirmed. The one-second pause isolates startup costs.
 It would add latency in the app. These software timings cannot establish
 when the pixels appeared on a physical display.
 
+#### Timing the first switch on a fresh desktop
+
+Append `--first-switch button` or `--first-switch tray` to the Python
+invocation in the [private Wayland check](#notice-visibility-on-wayland).
+This runs one pair without opening and withdrawing a notice first.
+The first switch shows a tall try-on notice. The second shows clipped
+camera instructions. Expect one confirmation, none for the clipped
+notice and no replies at the wrong height. The withdrawal and clipped
+replacement checks still run at the end.
+
+The `switch` line splits the first action into three intervals on GTK's
+monotonic clock. `map_us` ends when the WebView and its native surface
+are mapped. `layout_us` ends on entry to the existing GTK layout
+callback. `after_layout_us` ends when GTK confirms the two WebKit
+visibility samples. `total_us` spans the action through confirmation.
+The fixture adds no frame requests.
+
+On private GNOME 48.7 with software rendering at 1366 × 960, we
+ran 20 rounds with the button, partly alongside the offline suite.
+Each app started in a fresh process with its own home. Times are
+median / nearest-rank p95 in ms, calculated separately per column.
+
+| First switch in each app | To map | Map to layout | After layout | Total |
+| --- | --- | --- | --- | --- |
+| First app on a fresh Shell | 0.70 / 0.92 | 439.91 / 571.24 | 44.05 / 48.71 | 483.76 / 615.15 |
+| Second app on that Shell | 0.65 / 1.04 | 22.89 / 33.02 | 50.57 / 72.36 | 75.97 / 91.15 |
+| New Shell, empty Mesa cache | 0.66 / 0.85 | 475.97 / 650.96 | 40.69 / 46.64 | 533.92 / 697.12 |
+| New Shell, reused Mesa cache | 0.63 / 0.94 | 119.46 / 152.86 | 30.63 / 39.90 | 152.06 / 184.46 |
+
+To reproduce a round, use one disposable sandbox with three separate
+`dbus-run-session` runs. Give each a fresh `HOME` and `XDG_RUNTIME_DIR`
+and use `WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/cv-target-test"`. Create
+two empty directories inside the sandbox's temporary filesystem.
+Set `MESA_SHADER_CACHE_DIR` on the `gnome-shell` command alone.
+
+1. Start Shell with the first directory. Run the Python command twice
+   in succession, setting a new `HOME` for the second app.
+2. Start two more Shell sessions, one using the same cache directory
+   and one using the second, empty directory. Run the Python command
+   once in each. Reverse their order every other round.
+
+In every round, the second app reached layout sooner than the first.
+Reusing only Shell's shader cache also reduced the wait in all 20
+comparisons. In separate Wayland traces the first Status frame callback
+arrived after the toggle and just before GTK resumed layout. These
+results describe this software desktop. They do not measure physical
+display time or justify skipping the layout check. For app speed work,
+report the first app separately and measure the remaining time after
+layout on an already running desktop.
+
+All 80 tall notices confirmed. No clipped notices confirmed or replied
+at the wrong height. Eleven WebKit shutdowns logged a closed bus.
+
 ### Status window check
 
 The Linux CI job runs this check in both normal and high contrast on

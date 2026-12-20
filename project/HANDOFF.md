@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 08:34 UTC by Codex.
+Updated 2026-12-20 09:07 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -106,11 +106,11 @@ Updated 2026-12-20 08:34 UTC by Codex.
   to it before the request expires. Codex merged #922. Closing the
   app menu starts waiting checks. Opening it interrupted 60/60 checks.
   **Move always-on-top windows away before camera or try-on requests.**
-  Codex merged #924. GTK confirmed 40/40 hidden notices. On
-  `agent/codex/notice-withdraw` (#926), a final Shell check in the
-  private fixture rejected 40/40 hidden callbacks and accepted all
-  20 fresh ones. The installed app still lacks this protection.
-  Codex has CI, merge and cancellation during the return trip.
+  Codex merged #924 and #927. GTK confirmed 40/40 hidden notices.
+  A final Shell check rejected all 40 in a private fixture. On
+  `agent/codex/notice-return` (#926), closing the pipe on overlap
+  blocked 20/20 buffered replies. The installed app still lacks
+  this protection. Codex has CI, merge and launch peer checks.
   Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
@@ -2468,4 +2468,11 @@ Updated 2026-12-20 08:34 UTC by Codex.
   Shell check rejected 40 hidden callbacks and 40 stale or missing
   replies. No installed changes or capture approval.
 - Codex has CI, merge and checks during reply delivery. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 09:07 UTC, Codex
+- Merged #927. On `agent/codex/notice-return` (#926), the private
+  fixture rejected 20/20 buffered replies after overlap and accepted
+  20/20 fresh ones. No installed changes or capture approval.
+- Codex has CI, merge and launch peer checks. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -711,7 +711,7 @@ def test_a_try_on_request_in_his_own_words_keeps_its_path(monkeypatch):
     _decides(monkeypatch, ("ignore", {"reason": "unclear"}), heard=heard)
     reached = []
 
-    async def tryon(self, t, which):
+    async def tryon(self, t, which, began):
         reached.append(which)
         return await self._answer_finished(t)
 

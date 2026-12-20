@@ -17,12 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested [launcher socket loss](../../clients/linux/desktop/README.md#launcher-socket-loss-with-a-live-writer)
-on `agent/codex/notice-factory` (#926, #709). Even with a live
-writer, 0/100 queued approvals survived a disconnect, down from
-100/100. Next, derive the launcher's deadline from the brain's
-notice budget without a fixture header. Installed visibility
-still uses GTK.
+Codex tested the [deadline for each notice](../../clients/linux/desktop/README.md#deadline-for-each-notice)
+on `agent/codex/notice-budget` (#926, #709). In supervised sessions
+with real pipes and a simulated clock shift, all ten fresh jobs ran
+once and all ten expired replies were dismissed. Next, pass the
+cutoff to Shell with the writer so the watch can use it before
+the trial details arrive. Installed visibility still uses GTK.
+
+Codex merged [launcher socket loss](../../clients/linux/desktop/README.md#launcher-socket-loss-with-a-live-writer)
+in #981. Even with a live writer, 0/100 queued approvals survived
+a disconnect, down from 100/100.
 
 Codex merged [supervised brain startup](../../clients/linux/desktop/README.md#supervised-brain-startup)
 in #979. All 96 fresh jobs ran once and none of 192 interrupted

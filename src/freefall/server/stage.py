@@ -25,12 +25,14 @@ import asyncio
 from collections import deque
 import hmac
 import json
+import math
 import os
 import re
 import socket
 import stat
 import struct
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -71,7 +73,7 @@ _LIVE_ONLY = frozenset({"accepted_mono_us", "reveal_mono_us", "ack"})
 
 ActionHandler = Callable[[str], Awaitable[None]]
 NoticeCheck = Callable[[], bool]
-NoticeCheckFactory = Callable[[str, str, str], NoticeCheck | None]
+NoticeCheckFactory = Callable[[str, str, str, float], NoticeCheck | None]
 
 
 def log(line: str) -> None:
@@ -188,6 +190,7 @@ def _single_key(msg: dict):
 class _Notice:
     ack: str
     seen: asyncio.Future
+    launcher_deadline: float | None
     recipients: set[_Stage] = field(default_factory=set)
     confirmed_by: _Stage | None = None
     check: NoticeCheck | None = None
@@ -248,7 +251,7 @@ class StageHub:
         self._order = asyncio.Lock()
         self.decorating: asyncio.Task | None = None  # the newest late card update (a cover)
         self.filling: asyncio.Task | None = None  # reads the track for a Playing card (session._fill_playing)
-        self._shown: dict[tuple[str, str], asyncio.Future] = {}  # (card, ack) -> set when a window painted it
+        self._shown: dict[tuple[str, str], _Notice] = {}  # (card, ack) -> pending publication
         self._masks = 0  # screen captures in progress: cards are kept but not shown
         self._mask_seq = 0
         # Answers being put on screen (card or notification fallback): a
@@ -328,15 +331,20 @@ class StageHub:
             # under the same id cannot inherit it, even if it repeats the ack.
             ack = msg["data"].get("ack")
             if _is_id(ack):
-                seen = self._shown.pop((msg["id"], ack), None)
-                if seen is not None and not seen.done():
-                    notice = _Notice(ack, seen)
+                notice = self._shown.pop((msg["id"], ack), None)
+                if notice is not None and not notice.seen.done():
                     self.cards[msg["id"]].notice = notice
-                    if self._notice_check_factory is not None:
+                    deadline = notice.launcher_deadline
+                    if (
+                        self._notice_check_factory is not None
+                        and deadline is not None
+                        and math.isfinite(deadline)
+                        and time.monotonic() < deadline
+                    ):
                         # Only the local launcher can supply a check. Reserve it
                         # before any stage can reply, without forwarding card data.
                         try:
-                            notice.check = self._notice_check_factory(msg["id"], msg["kind"], ack)
+                            notice.check = self._notice_check_factory(msg["id"], msg["kind"], ack, deadline)
                         except Exception:
                             # Still show the disclosure. The job must fail closed.
                             notice.check = None
@@ -345,19 +353,22 @@ class StageHub:
                 self._remove_locked(msg["id"])
             return delivered
 
-    def expect_shown(self, card_id: str, ack: str) -> asyncio.Future:
+    def expect_shown(self, card_id: str, ack: str, *, launcher_deadline: float | None = None) -> asyncio.Future:
         """A future set when a stage window says it painted the card that
         carries ``data.ack == ack`` (the "shown" message). Ask before
         publishing the card. True means a window reported a paint. Removing
         or replacing the card before that reply resolves the wait with False.
         Stages that predate "shown" never answer, so the caller must still
-        give up after a timeout and treat that as unseen."""
+        give up after a timeout and treat that as unseen. A supervised
+        publication needs a local time.monotonic() deadline to reserve
+        its check. Never read it from the card or the stage reply."""
         if not _is_id(card_id) or not _is_id(ack):
             raise ValueError("card id or ack")
         fut = asyncio.get_running_loop().create_future()
         key = (card_id, ack)
-        self._shown[key] = fut
-        fut.add_done_callback(lambda f: self._shown.pop(key, None) if self._shown.get(key) is f else None)
+        notice = _Notice(ack, fut, launcher_deadline)
+        self._shown[key] = notice
+        fut.add_done_callback(lambda _: self._shown.pop(key, None) if self._shown.get(key) is notice else None)
         return fut
 
     def _note_shown(self, stage: _Stage, card_id, ack) -> None:
@@ -399,7 +410,11 @@ class StageHub:
             return not self._require_notice_check
         try:
             # A positive read cannot extend the original paint deadline.
-            return notice.check() is True and asyncio.get_running_loop().time() < deadline
+            return (
+                notice.check() is True
+                and asyncio.get_running_loop().time() < deadline
+                and (notice.launcher_deadline is None or time.monotonic() < notice.launcher_deadline)
+            )
         except Exception:
             return False
 

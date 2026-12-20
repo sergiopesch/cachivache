@@ -1818,7 +1818,7 @@ class Session:
         # never read as a request for the camera or a try-on (Codex, #699).
         which = answers.early_tryon(request) if decided is None else None
         if which is not None:
-            return await self._tryon(t, which)
+            return await self._tryon(t, which, began)
         if (
             decided.photo
             if decided is not None
@@ -1826,7 +1826,7 @@ class Session:
         ):
             # Local only: the camera, the pose check and the cut-out run on
             # this machine, so no model is looked up or asked.
-            return await self._photo(t)
+            return await self._photo(t, began)
         await self.label("Thinking")
         try:
             provider = get_provider(self.cfg.answers, self.cfg)
@@ -3323,10 +3323,13 @@ class Session:
         return True
 
     @contextlib.asynccontextmanager
-    async def _disclosure(self, cid, ack):
+    async def _disclosure(self, cid, ack, started, paint_limit):
         """Keep Stop tied to this publication until the child spends its paint."""
         stage = self.stage
-        seen = stage.expect_shown(cid, ack)
+        # Reserve before publication. Time spent sending the notice must
+        # not extend the launcher's pipe lifetime or the task budget.
+        cutoff = min(started + self.cfg.max_seconds, time.monotonic() + paint_limit)
+        seen = stage.expect_shown(cid, ack, launcher_deadline=cutoff)
         try:
             yield seen
         except asyncio.CancelledError:
@@ -3338,7 +3341,7 @@ class Session:
         finally:
             seen.cancel()
 
-    async def _photo(self, t):
+    async def _photo(self, t, began):
         """ "Take my picture" (ADR 0004 step B): the camera card leads him
         through three poses hands-free, then the studio view shows the
         photos cut out on white. The camera is read on this machine, frames
@@ -3407,7 +3410,7 @@ class Session:
         first = camera_card(Shutter(armed=False).view, cid)
         ack = secrets.token_hex(8)
         first["data"]["ack"] = ack
-        async with self._disclosure(cid, ack) as seen:
+        async with self._disclosure(cid, ack, began, CAMERA_SHOWN_S) as seen:
             if not await publish(first, first=True):
                 return await refuse("Photos need the Cachivache window: open the desktop app.")
             try:
@@ -3470,7 +3473,7 @@ class Session:
             self.stage.dismiss_later(cid, NOTICE_S)
         return await self._answer_finished(t)
 
-    async def _tryon(self, t, which: int):
+    async def _tryon(self, t, which: int, began):
         """ "Try on the second one" (ADR 0004 step D): this launch's front
         photo and that product of the last shop card go to the try-on
         provider, and the answer is put back into the photo so only the
@@ -3537,7 +3540,7 @@ class Session:
         # which provider his photo goes to. A written socket is not that; the
         # window must answer that it painted this card. No answer, no upload.
         ack = secrets.token_hex(8)
-        async with self._disclosure(cid, ack) as seen:
+        async with self._disclosure(cid, ack, began, TRYON_SHOWN_S) as seen:
             if not await publish(tryon_sending_card(product, using.name, cid, ack), first=True):
                 return await refuse("Try-on needs the Cachivache window: open the desktop app.")
             try:

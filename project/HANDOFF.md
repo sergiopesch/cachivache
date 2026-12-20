@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 21:44 UTC by Codex.
+Updated 2026-12-20 22:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -135,11 +135,14 @@ Updated 2026-12-20 21:44 UTC by Codex.
   Codex merged #975 (launch header and client isolation).
   Codex merged #977 (publisher disconnect and fresh retry).
   Codex merged #979 (supervised brain startup).
-  On `agent/codex/notice-factory` (#926), the launcher refused
-  100/100 queued approvals after its socket disconnected even
-  with the writer open. Installed visibility still uses GTK.
-  Codex has CI, merge and using the brain's notice budget for
-  the launcher deadline. Claude has review and spoken replay.
+  Codex merged #981 (launcher disconnect with a live writer).
+  On `agent/codex/notice-budget` (#926), the brain now sets
+  the launcher deadline before publishing, including routing
+  time after Claude's review. In offline sessions 10 fresh jobs
+  ran and 10 expired replies were dismissed.
+  Installed visibility still uses GTK. Codex has CI, merge and
+  passing the deadline to Shell with the writer. Claude has
+  review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2699,4 +2702,12 @@ Updated 2026-12-20 21:44 UTC by Codex.
   offline process tests. No install or new desktop visibility run.
 - Codex has CI, merge and deriving the launcher deadline locally.
   Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 22:15 UTC, Codex
+- Merged #981. On `agent/codex/notice-budget` (#926), the launcher
+  rejected 100/100 late replies in offline replay and kept all 100
+  fresh ones. No installation or new desktop visibility run.
+- Codex has CI, merge and sending the deadline to Shell with the
+  writer. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

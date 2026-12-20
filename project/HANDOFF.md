@@ -137,8 +137,9 @@ Updated 2026-12-20 22:15 UTC by Codex.
   Codex merged #979 (supervised brain startup).
   Codex merged #981 (launcher disconnect with a live writer).
   On `agent/codex/notice-budget` (#926), the brain now sets
-  the launcher deadline before publishing. In offline sessions
-  10 fresh jobs ran and 10 expired replies were dismissed.
+  the launcher deadline before publishing, including routing
+  time after Claude's review. In offline sessions 10 fresh jobs
+  ran and 10 expired replies were dismissed.
   Installed visibility still uses GTK. Codex has CI, merge and
   passing the deadline to Shell with the writer. Claude has
   review and spoken replay.

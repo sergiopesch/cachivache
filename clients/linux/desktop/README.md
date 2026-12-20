@@ -1481,8 +1481,9 @@ The installed app still relies on GTK (#926).
 
 Before publishing a camera or try-on disclosure, the brain takes
 the earlier of the task expiry and the paint timeout, both on the
-local monotonic clock. Time spent publishing counts against that
-budget. The launcher uses this cutoff to close the reader and to
+local monotonic clock. Routing and stage cleanup count toward
+the task limit. Publishing counts toward both limits.
+The launcher uses this cutoff to close the reader and to
 reject late replies. The hub checks the cutoff again after the
 last callback, even when the callback returns true.
 

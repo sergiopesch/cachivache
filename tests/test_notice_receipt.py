@@ -570,16 +570,33 @@ def fake_job_starts(monkeypatch):
 @pytest.mark.parametrize("evidence", ["missing", "error", "withdrawn", "fresh"])
 @pytest.mark.parametrize("task_limit", [10.0, 60.0])
 def test_supervised_startup_requires_notice_evidence(kind, evidence, task_limit, fake_job_starts, monkeypatch):
+    from unittest.mock import Mock
+
     import test_answers as brain
     import test_tryon_session as wardrobe
     from freefall.config import Config
-    from freefall.server import session
+    from freefall.server import session, stage
     from notice_launch import notice_session
     from test_stage import TOKEN, _next, _stage
 
     monkeypatch.setattr(session, "CAMERA_SHOWN_S", 15.0)
     monkeypatch.setattr(session, "TRYON_SHOWN_S", 20.0)
-    budget = min(task_limit, 15.0 if kind == "camera" else 20.0)
+    # Let routing and stage cleanup consume three seconds before
+    # entering the camera or try-on handler. Only the paint timer
+    # starts afresh when the disclosure is ready to publish.
+    started = time.monotonic()
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = started
+    monkeypatch.setattr(session, "time", clock)
+    monkeypatch.setattr(stage, "time", clock)
+    clear = session.Session._clear_stage
+
+    async def delayed_clear(self, user):
+        await clear(self, user)
+        clock.monotonic.return_value = started + 3
+
+    monkeypatch.setattr(session.Session, "_clear_stage", delayed_clear)
+    paint_limit = 15.0 if kind == "camera" else 20.0
     reserved = []
     checked = []
 
@@ -606,14 +623,13 @@ def test_supervised_startup_requires_notice_evidence(kind, evidence, task_limit,
             try:
                 assert (await _next(reader))["type"] == "ready"
                 text = "take my picture" if kind == "camera" else "try it on"
-                before = time.monotonic()
                 await brain._send(ws, "input.text.append", text=text)
                 while (msg := await _next(reader)).get("kind") != kind:
                     assert brain._is_working(msg)
                 cid, ack = msg["id"], msg["data"]["ack"]
                 (reservation,) = reserved
                 assert reservation[:3] == (cid, kind, ack) and not checked and not fake_job_starts
-                assert before + budget <= reservation[3] <= time.monotonic() + budget
+                assert reservation[3] == min(started + task_limit, started + 3 + paint_limit)
                 assert "launcher_deadline" not in msg["data"]
                 writer.write(json.dumps(dict(type="shown", card=cid, ack=ack)).encode() + b"\n")
                 await writer.drain()

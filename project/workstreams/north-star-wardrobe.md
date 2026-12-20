@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested [Stop after paint](../../clients/linux/desktop/README.md#stop-after-paint)
-on `agent/codex/notice-stop` (#926, #709). All 20 Stops dismissed
-the pending notice and all 20 retries ran once. Next use the real
-launch header to attach the supervised session to its stage and
-test a missing or wrong header. Installed visibility still uses GTK.
+Codex tested the [launch header](../../clients/linux/desktop/README.md#launch-header-and-other-clients)
+on `agent/codex/notice-launch` (#926, #709). All 56 requests from
+clients without a matching header stopped. All 28 original jobs
+ran once. Next disconnect the publisher after paint and verify
+that a new session can start a fresh job on the same stage.
+Installed visibility still uses GTK.
+
+Codex merged [Stop after paint](../../clients/linux/desktop/README.md#stop-after-paint)
+in #973. All 20 Stops dismissed the pending notice and all 20 retries ran once.
 
 Codex merged [notice pipe cleanup](../../clients/linux/desktop/README.md#closing-the-notice-pipe)
 in #971. File descriptor counts returned to baseline after 500

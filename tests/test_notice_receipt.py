@@ -410,11 +410,12 @@ def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
 
 
 @pytest.mark.parametrize("kind", ["camera", "tryon"])
-@pytest.mark.parametrize("when", ["waiting", "painted", "scheduled", "replaced"])
+@pytest.mark.parametrize("when", ["waiting", "other_clients", "painted", "scheduled", "replaced"])
 def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when):
     import test_answers as brain
     import test_studio_session as studio
     import test_tryon_session as wardrobe
+    from notice_launch import notice_session
     from freefall.config import Config
     from freefall.server.stage import StageHub
     from freefall.studio import live
@@ -435,8 +436,7 @@ def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when)
         cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
         with brain.socket_dir() as tmp:
             path = Path(tmp) / "stage.sock"
-            async with await hub.serve(path), brain._session(cfg, "guide") as (ws, session):
-                session.stage = hub
+            async with await hub.serve(path), notice_session(cfg, "guide", hub) as (ws, session, check_other_clients):
                 hub.photos, hub.products = [wardrobe.front()], [wardrobe.JACKET]
                 held = asyncio.Event()
                 label = session.label
@@ -462,6 +462,8 @@ def test_escape_retires_only_the_interrupted_disclosure(monkeypatch, kind, when)
                     while (msg := await _next(reader)).get("kind") != kind:
                         assert brain._is_working(msg)
                     cid = msg["id"]
+                    if when == "other_clients":
+                        await check_other_clients(kind, text)
                     if when != "waiting":
                         reply = dict(type="shown", card=cid, ack=msg["data"]["ack"])
                         writer.write(json.dumps(reply).encode() + b"\n")

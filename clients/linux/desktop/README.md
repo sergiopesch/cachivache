@@ -1169,7 +1169,7 @@ uv pip install --python "$artifacts/py/bin/python" -e '.[dev]'
 ```
 
 Run offline. The supervisor starts the [session fixture](tests/notice_session.py)
-in the brain process. One WebSocket session sends eighteen text requests
+in the brain process. The launched WebSocket session sends eighteen text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
@@ -1192,6 +1192,39 @@ paint deadline still has time left.
 session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
+
+##### Launch header and other clients
+
+The [session helper](../../../tests/notice_launch.py) serves
+`/v1/session` over a private Unix socket. The publisher sends
+`X-Cachivache-Launch` with this run's synthetic token in the
+WebSocket handshake. The brain attaches the stage and registers
+the client for Undo. Closing the session must remove it.
+
+On the first publication, after Shell observes the writer and
+before the paint reply, two other clients ask for the same job.
+One omits the header and one sends an unrelated token. Each can
+connect and must receive the matching `camera` or `tryon` error
+and a stopped task. Only the original session can publish.
+Its notice and paint waiter must survive both refusals, and its
+job must start once within the original deadline. These checks
+run in both the paused and direct fixtures. The other clients do
+not add any GTK requests.
+
+Run the same handshake checks in the offline stage socket tests.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py -k other_clients
+```
+
+In 20 paused and eight direct GNOME 48.7 sessions, the brain
+refused all 56 other requests. Each original job started once.
+In separate controls, omitting or changing the publisher's own
+header failed the attachment check for both notice types.
+
+The fixture supplies its own token in memory. The installed app
+still relies on GTK alone. The desktop launch path is outside
+this fixture (#926).
 
 ##### Stop after paint
 

@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tests"))
 
-import test_answers as brain  # noqa: E402
+from notice_launch import notice_session  # noqa: E402
+from test_firstrun import _send  # noqa: E402
 import test_tryon_session as wardrobe  # noqa: E402
 from freefall.config import Config  # noqa: E402
 from freefall.studio import live, shoot  # noqa: E402
@@ -66,8 +67,7 @@ async def session_trials(hub, kind, launcher):
         patch.object(tryon, "parser", return_value=wardrobe.tt.tops),
         patch.object(tryon, "wear", dress),
     ):
-        async with brain._session(cfg, mode) as (ws, session):
-            session.stage = hub
+        async with notice_session(cfg, mode, hub) as (ws, session, check_other_clients):
             if kind == "tryon":
                 hub.photos = [wardrobe.front()]
                 hub.products = [wardrobe.JACKET]
@@ -92,7 +92,7 @@ async def session_trials(hub, kind, launcher):
                             pipe = select.poll()
                             pipe.register(launcher.reader, select.POLLIN)
                             launcher.events = pipe.poll(0)
-                            await brain._send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                            await _send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
                             await asyncio.Future()
                         if fault == "retire":
                             assert launcher.matched
@@ -103,12 +103,15 @@ async def session_trials(hub, kind, launcher):
                 try:
                     text = "take my picture" if kind == "camera" else "try it on"
                     previous = {task.id for task in session.tasks.list()}
-                    await brain._send(ws, "input.text.append", text=text)
+                    await _send(ws, "input.text.append", text=text)
                     while launcher.reader is None:
                         await asyncio.sleep(0.001)
                     # Test metadata follows the writer. Shell arms on the
                     # descriptor socket before consulting this channel.
                     await launcher.observed()
+                    if number == 1:
+                        await check_other_clients(kind, text)
+                        assert not starts and provider.got is None and not launcher.checked
                     if direct:
                         # Keep the live binding and pipe checks local at job start.
                         launcher.matched = await asyncio.to_thread(launcher.matches)

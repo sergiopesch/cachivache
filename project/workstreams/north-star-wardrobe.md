@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-disconnect` (#926, #709) is checking that a
+publisher disconnect after paint cancels the pending job and a fresh
+session can retry on the same stage.
+
 Codex tested the [launch header](../../clients/linux/desktop/README.md#launch-header-and-other-clients)
 on `agent/codex/notice-launch` (#926, #709). All 56 requests from
 clients without a matching header stopped. All 28 original jobs

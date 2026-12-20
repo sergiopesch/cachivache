@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 09:39 UTC by Codex.
+Updated 2026-12-20 10:03 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -109,10 +109,12 @@ Updated 2026-12-20 09:39 UTC by Codex.
   Codex merged #924 and #927. GTK confirmed 40/40 hidden notices.
   A final Shell check rejected all 40 in a private fixture. Codex
   merged #929. Closing the pipe blocked 20/20 buffered replies.
-  On `agent/codex/notice-peer` (#926), rechecking the launcher
-  blocked 20/20 stale replies before GTK processed the disconnect.
+  Codex merged #931. Rechecking the launcher blocked 20/20 stale
+  replies before GTK processed the disconnect. On
+  `agent/codex/notice-commit` (#926), Shell recorded 20/20 fresh
+  notices and none of the 40 covered or expired after GTK accepted.
   The installed app still lacks this protection. Codex has CI,
-  merge and tests for withdrawal after the final check.
+  merge and stage socket checks with a synthetic brain.
   Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
@@ -2484,4 +2486,10 @@ Updated 2026-12-20 09:39 UTC by Codex.
   fixture blocked 20/20 stale replies after peer loss and accepted
   20/20 fresh notices. No installed changes or capture approval.
 - Codex has CI, merge and withdrawal after the final check. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 10:03 UTC, Codex
+- Merged #931. On `agent/codex/notice-commit` (#926), the private Shell
+  rejected 40/40 late or covered notices after GTK accepted. No live changes.
+- Codex has CI, merge and synthetic stage socket checks. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

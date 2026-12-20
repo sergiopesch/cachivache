@@ -149,6 +149,52 @@ async function busQuery(method, name) {
     return result.deepUnpack()[0];
 }
 
+// One hub and a separate, revocable writer per synthetic card update.
+function startHub(script, name, number, deadline, kind) {
+    const hub = Gio.Subprocess.new(['/usr/bin/python3', script],
+        Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
+    const output = new Gio.DataInputStream({base_stream: hub.get_stdout_pipe()});
+    const writer = hub.get_stdin_pipe();
+    const write = word => writer.write_all(new TextEncoder().encode(word + '\n'), null);
+    async function read() {
+        const [line] = await output.read_line_async(GLib.PRIORITY_DEFAULT, null);
+        if (line === null)
+            throw new Error('Hub closed before its reply');
+        return new TextDecoder().decode(line);
+    }
+    const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
+    let resume, finished = false;
+    return {
+        async launch() {
+            write(JSON.stringify([name, number, deadline, kind, token]));
+            return JSON.stringify([await read(), token]);
+        },
+        write,
+        close: () => writer.close(null),
+        async seen() {
+            const match = /^seen ([1-9][0-9]*)$/.exec(await read());
+            if (!match)
+                throw new Error('Missing shown at hub');
+            resume = Number(match[1]);
+        },
+        async result() {
+            // Release the barrier even when the evidence pipe is gone.
+            hub.send_signal(resume);
+            return read();
+        },
+        async finish() {
+            // Python waits for StageLink to disconnect when closing the server.
+            await hub.wait_check_async(null);
+            finished = true;
+        },
+        stop() {
+            writer.close(null);
+            if (!finished)
+                hub.force_exit();
+        },
+    };
+}
+
 export async function run() {
     if (!global.backend.is_headless() || GLib.getenv('WAYLAND_DISPLAY') !== 'cv-target-test' ||
         GLib.getenv('GSETTINGS_BACKEND') !== 'memory')
@@ -162,7 +208,8 @@ export async function run() {
     const delivery = GLib.getenv('NOTICE_RETURN');
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
-    const job = GLib.getenv('NOTICE_JOB') === '1';
+    const separate = GLib.getenv('NOTICE_JOB') === 'process';
+    const job = separate || GLib.getenv('NOTICE_JOB') === '1';
     const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
     if (commit && !delivery)
         throw new Error('NOTICE_JOB and NOTICE_COMMIT require NOTICE_RETURN');
@@ -175,6 +222,8 @@ export async function run() {
         args.push('--commit');
     if (job)
         args.push('--job');
+    if (separate)
+        args.push('--process');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
@@ -220,8 +269,19 @@ export async function run() {
                 continue;
             }
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?$/.exec(command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost))?$/.exec(command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
+            if (separate && command === 'sent') {
+                await pending.hub.seen();
+                step('seen');
+                continue;
+            }
+            if (separate && command === 'resume') {
+                if (pending.fault === 'lost')
+                    pending.hub.close(); // no overlap, only the writer disappeared
+                step(await pending.hub.result());
+                continue;
+            }
             const received = delivery && command === 'received';
             if (!finish && !probe && !received &&
                 !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
@@ -251,6 +311,8 @@ export async function run() {
                 if (!pending?.sent)
                     throw new Error('No reply in flight');
                 const {watch} = pending;
+                await pending.hub?.finish();
+                pending.hub?.stop();
                 pending = null;
                 if (uncover) {
                     if (!watch.withdrawn || !child.get_stdin_pipe().is_closed())
@@ -268,15 +330,23 @@ export async function run() {
                 continue;
             }
             if (probe) {
-                const [, action, id, deadline] = probe;
+                const [, action, id, deadline, fault] = probe;
+                if (Boolean(fault) !== (separate && action === 'watch'))
+                    throw new Error('Unexpected process trial');
                 if (Boolean(deadline) !== (commit && action === 'watch'))
                     throw new Error('Unexpected notice deadline');
                 if (action === 'watch') {
                     if (pending || id !== String(++serial))
                         throw new Error('Unexpected notice sequence');
-                    const revoke = delivery && pinned ? () => child.get_stdin_pipe().close(null) : null;
+                    const hub = separate ? startHub(fixture.get_parent().get_child('notice_process.py').get_path(),
+                        fault === 'peer' ? peer.sender : Gio.DBus.session.get_unique_name(),
+                        serial, Number(deadline), delivery) : null;
+                    const revoke = hub ? hub.close :
+                        delivery && pinned ? () => child.get_stdin_pipe().close(null) : null;
                     const watch = watchNotice(win, revoke);
-                    pending = {id, watch};
+                    pending = {id, watch, hub, fault};
+                    if (hub)
+                        reply(await hub.launch());
                     if (commit) {
                         pending.win = win;
                         pending.deadlineUs = Number(deadline);
@@ -288,8 +358,12 @@ export async function run() {
                                 confirmed.push(number);
                                 // Drop the second trial's evidence despite a successful
                                 // record. The result signal alone must never start work.
-                                if (job && number !== 2)
+                                if (hub) {
+                                    if (fault !== 'missing')
+                                        hub.write(`job ${fault === 'stale' ? number - 1 : number}`);
+                                } else if (job && number !== 2) {
                                     reply(`job ${number}`);
+                                }
                             });
                     }
                     if (pinned)
@@ -371,11 +445,12 @@ export async function run() {
             return;
         }
         if (delivery) {
-            if (job && confirmed.join(',') !== '1,2,3,4')
-                throw new Error('Expected four clear views before job interruption');
+            const expected = separate ? 8 : job ? 4 : commit ? 3 : 6;
+            if (job && (confirmed.length !== expected || confirmed.some((n, i) => n !== i + 1)))
+                throw new Error('Expected clear views before job interruption');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== (job ? 4 : commit ? 3 : 6))
+            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== expected)
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');
             return;
@@ -392,6 +467,7 @@ export async function run() {
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');
     } finally {
+        pending?.hub?.stop();
         if (listener)
             Gio.DBus.session.signal_unsubscribe(listener);
         child.get_stdin_pipe().close(null);

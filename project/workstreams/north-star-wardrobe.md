@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested a [separate hub process](../../clients/linux/desktop/README.md#checking-a-notice-in-a-separate-hub-process)
+on `agent/codex/notice-process` (#926, #709). One pipe per update
+kept 40/40 fresh starts and blocked 120/120 invalid ones. Next keep
+the hub running across requests and test replacement, cancellation
+and launcher loss without carrying a previous record forward.
+
 Codex tested [coverage after the socket reply](../../clients/linux/desktop/README.md#covering-a-notice-after-the-socket-reply)
-on `agent/codex/notice-job` (#926, #709). The private fixture blocked
+in #937 (#926, #709). The private fixture blocked
 20/20 interrupted notices after uncovering and kept 20/20 fresh.
-Next separate GTK from the hub. Give the hub a dedicated reader,
-bind each record to its original update and test loss of the writer.
 
 Codex checked [confirmations on the stage socket](../../clients/linux/desktop/README.md#checking-confirmations-on-the-stage-socket)
 in #935 (#926, #709). The brain accepted

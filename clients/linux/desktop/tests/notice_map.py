@@ -11,7 +11,7 @@ if Path(os.getenv("WAYLAND_DISPLAY", "")).name != "cv-target-test" or os.getenv(
     raise SystemExit("Only run inside the headless Shell fixture")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cachivache_desktop import stage_window  # noqa: E402
+from cachivache_desktop import stage_page, stage_window  # noqa: E402
 from cachivache_desktop.app import CachivacheApp, GLib, StatusWindow  # noqa: E402
 
 
@@ -44,10 +44,20 @@ def main():
     assert app.window is None
     events = []
     queued = []
+    delayed = []
+    delay_reply = False
 
     # Time native mapping before GTK layout. Do not add a surface watcher
     # or start the two visibility samples from the fixture.
     class TimedStage(stage_window.StageWindow):
+        def _from_page(self, manager, value):
+            if delay_reply:
+                msg = stage_page.page_message(value.to_string())
+                if msg and msg.get("disclosed"):
+                    delayed.append((manager, value))
+                    return
+            super()._from_page(manager, value)
+
         def _start_notice_paint(self):
             if self.state.pending_notice is not None:
                 mapped.append(time.monotonic_ns())
@@ -222,6 +232,43 @@ def main():
                 select_results(False)
             dismiss(kind)
         trials.reverse()
+
+    if args.switch:
+        # Let WebKit check a tall notice, then deliver its real reply
+        # after a trip through Status and a remap at a clipped height.
+        for kind, data in trials:
+            window.set_default_size(480, 680)
+            wait_for(lambda: window.get_height() > 500)
+            if kind == "camera":
+                # Also cover an update sent to an already open view.
+                stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+                wait_for(lambda kind=kind: kind in stage.state.results)
+                select_results(True)
+                wait_for(lambda kind=kind: kind not in stage.state.arrived)
+            delay_reply = True
+            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="interrupted")))
+            if kind == "tryon":
+                wait_for(lambda kind=kind: kind in stage.state.results)
+                # Leaving before layout starts no samples. A subsequent
+                # visit must still be able to show this same notice.
+                select_results(True)
+                select_results(False)
+                select_results(True)
+            wait_for(lambda: delayed)
+            delay_reply = False
+            assert stage.view.get_height() > 500 and not events
+            select_results(False)
+            window.set_default_size(480, 235)
+            wait_for(lambda: 0 < window.get_height() < 350)
+            select_results(True)
+            wait_for(lambda: 0 < stage.view.get_height() < 300)
+            [reply] = delayed
+            delayed.clear()
+            stage._from_page(*reply)
+            print("interrupted", kind, len(events), flush=True)
+            assert kind not in stage.state.arrived and not events
+            select_results(False)
+            dismiss(kind)
 
     # Withdraw a hidden notice before remapping with a clipped replacement.
     stage.show(dict(notice, id="tryon", kind="tryon", title="Jacket", data=dict(provider, ack="hidden")))

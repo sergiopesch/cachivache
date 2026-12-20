@@ -1143,6 +1143,19 @@ def test_provider_confirmation_is_host_only_and_bound_to_one_paint():
     assert st.from_page(_paint(2)) == []
 
 
+def test_interrupted_notice_keeps_timing_and_cannot_cancel_replacement():
+    st = stage_page.PageState(_Clock(), embedded=True)
+    st.from_page('{"type":"loaded"}')
+    st.from_brain(_sending())
+    st.interrupt_notice(1)
+    assert st.pending_notice is None
+    assert st.from_page(_paint()) == [("painted", "c_1", "ready", 0.0)]
+    st.from_brain(_sending(ack="second"))
+    st.interrupt_notice(1)
+    assert st.pending_notice == 2
+    assert ("disclosed", "c_1", "second") in st.from_page(_paint(2))
+
+
 @pytest.mark.parametrize("change", ["mask", "gone", "dismiss", "click", "evicted", "covered", "timing"])
 @pytest.mark.parametrize("embedded", [False, True])
 def test_hidden_or_superseded_provider_never_confirms(change, embedded):

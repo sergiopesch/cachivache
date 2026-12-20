@@ -204,6 +204,13 @@ class PageState:
             return self.paint_seq
         return None
 
+    def interrupt_notice(self, seq: int) -> None:
+        """Retire only the interrupted confirmation. Still accept paint timing."""
+        for cid, arrival in self.arrived.items():
+            if arrival.paint_seq == seq:
+                self.arrived[cid] = arrival._replace(ack=None)
+                return
+
     def _retire_result(self, cid: str) -> list[tuple]:
         # WebKit evicts a notice just before reporting its replacement.
         # Keep the open view in place during that handover.

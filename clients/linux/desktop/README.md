@@ -200,6 +200,68 @@ successful callbacks and use nearest-rank p95. They exclude the missed
 requests that could otherwise time out. This measures the software
 checks only. Actual display timing and occlusion remain unverified.
 
+#### Timing the first notice
+
+The 40-notice loop above opens a new GTK window only once. To isolate
+that cost, keep the same private Shell running and start a fresh app
+for each measurement. In the command above change the timeout to
+240 seconds and replace the Python invocation with this loop.
+
+```sh
+  for i in $(seq 1 20); do
+    for kind in tryon camera; do
+      for flag in $((i%2)) $((1-i%2)); do
+        opt=""
+        if [ "$flag" = 1 ]; then opt=--prepare; fi
+        /usr/bin/python3 clients/linux/desktop/tests/notice_map.py --first-open "$kind" $opt
+      done
+    done
+  done
+```
+
+Each pair compares the usual on-demand window (`cold`) with a test
+that constructs it on the GTK idle loop while WebKit loads (`prepared`).
+The prepared window must still be hidden and have no native surface
+when the stage is ready. Both runs check the second notice, withdrawal
+and clipping too. Expect 80 lines starting with `first` and 80 successful
+`2/2 confirmed` checks. Compare only the first notice in each app.
+
+- `ready_us` measures stage construction through page load.
+- `map_us` starts when GTK submits the requested card and ends when
+  GTK can start the visibility checks on a mapped surface.
+- `after_map_us` runs from that point through the confirmation callback.
+  It includes any wait for a usable viewport.
+- `total_us` covers both intervals and excludes setup. All four use
+  the host monotonic clock. The fixture checks software callbacks only.
+
+On 20 Dec 2026 all 80 pairs of notices confirmed in one private
+GNOME 48.7 session with software rendering. No withdrawn or clipped
+notice confirmed. Each row gives median / nearest-rank p95 in ms
+for 20 fresh apps. The first app ran while Shell was starting.
+
+| First notice | Window | Stage ready | To map | After map | To confirmation |
+| --- | --- | --- | --- | --- | --- |
+| Try-on | Cold | 379.14 / 470.37 | 55.88 / 81.85 | 36.07 / 64.12 | 95.00 / 124.78 |
+| Try-on | Prepared | 400.21 / 469.09 | 38.66 / 99.30 | 55.60 / 62.70 | 94.37 / 150.56 |
+| Camera | Cold | 396.05 / 442.71 | 60.55 / 71.39 | 35.07 / 61.67 | 97.39 / 119.06 |
+| Camera | Prepared | 397.56 / 501.85 | 37.43 / 59.51 | 59.19 / 94.41 | 96.28 / 155.04 |
+
+Keep the window on demand. Earlier construction saved about 20 ms
+to mapping but added about as much after it. The camera's median
+WebKit `first_callback` stayed at 81 ms with either setup and its
+median `frame_gap` stayed at 8 ms. These intervals start inside
+WebKit and overlap the host timings.
+
+A separate diagnostic run used the same loop for 10 rounds with
+temporary `performance.now()` marks at `startNoticePaint`, the resize
+that released `sizedPaint` and the first animation callback. All 40
+first opens waited for a nonzero viewport. The wait was 22.5 / 27 ms
+on demand and 15 / 29 ms prepared (median / p95). From resize to the
+first callback took 0 / 1 ms in both groups at millisecond precision.
+This run shared CPU with the offline suite. Use it to locate the wait,
+and use the isolated runs above for the comparison. Check when GTK
+allocates the WebView next. Leave both visibility samples in place.
+
 ### Status window check
 
 The Linux CI job runs this check in both normal and high contrast on

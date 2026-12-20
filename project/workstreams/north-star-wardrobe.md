@@ -17,13 +17,18 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is measuring first-open notice latency on `agent/codex/notice-start` (#709).
+Codex compared [first notice timings](../../clients/linux/desktop/README.md#timing-the-first-notice)
+on `agent/codex/notice-start` (#709). In 40 private GNOME 48.7 pairs,
+preparing GTK during page load improved time to mapping but pushed
+confirmation p95 from 124.78 to 155.04 ms. Keep the on-demand window.
+All 40 first opens in a separate trace waited for a nonzero viewport.
+Check GTK allocation timing next.
 
 Codex checked [notice visibility](../../clients/linux/desktop/README.md#notice-visibility-on-wayland)
-on `agent/codex/notice-map` (#709). Waiting for native mapping and
+in #902 (#709). Waiting for native mapping and
 a nonzero viewport before the two visibility checks raised confirmations
 from 52/80 to 80/80 on private GNOME 48.7 and 50.2. Confirmations took
-longer. Next check the first layout on cold opens and its effect on p95.
+longer.
 
 Codex split Show results and Show status in #900
 (#709). The shared window opens on the requested page. A fresh heading

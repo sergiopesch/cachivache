@@ -26,7 +26,9 @@ def wait_for(condition):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
+    mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
     if args.prepare and not args.first_open:
@@ -38,14 +40,23 @@ def main():
     app.do_command_line(SimpleNamespace(get_arguments=lambda: ["cachivache-app", "--background"]))
     assert app.window is None
     events = []
+    queued = []
 
-    # Time the existing handoff to WebKit. Do not add another surface
-    # watcher or start the two visibility samples from the fixture.
+    # Time native mapping before GTK layout. Do not add a surface watcher
+    # or start the two visibility samples from the fixture.
     class TimedStage(stage_window.StageWindow):
         def _start_notice_paint(self):
             if self.state.pending_notice is not None:
                 mapped.append(time.monotonic_ns())
             super()._start_notice_paint()
+            if queued:
+                # Simulate a notice replacing the answer just as the
+                # window maps. Deliver from the main loop, outside map.
+                GLib.idle_add(self.deliver_notice, priority=GLib.PRIORITY_HIGH)
+
+        def deliver_notice(self):
+            self.show(queued.pop())
+            return GLib.SOURCE_REMOVE
 
     def prepare():
         app.window = StatusWindow(app, app.do)
@@ -82,23 +93,47 @@ def main():
         mark = time.monotonic_ns() // 1000
         stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
         start = time.monotonic_ns()
-        stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=token, reveal_mono_us=mark)))
-        wait_for(lambda: stage._mapped() and kind not in stage.state.arrived)
+        card = dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=token))
+        if args.resize == "late":
+            queued.append(card)
+            stage.show(
+                dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test", reveal_mono_us=mark))
+            )
+        else:
+            card["data"]["reveal_mono_us"] = mark
+            stage.show(card)
+        wait_for(lambda: not queued and stage._mapped() and kind not in stage.state.arrived)
         return start
 
     def dismiss(kind):
         stage.show(dict(type="dismiss", id=kind))
         wait_for(lambda: not app.window.get_mapped() and not app.has_results)
 
+    if args.resize:
+        # Both disclosures fit in the tall window but extend below the
+        # short viewport. Change the default size only while hidden.
+        provider["name"] = "Jacket " * 25
+        camera["hint"] = "Stand back " * 6
     trials = [("tryon", provider), ("camera", camera)]
     if args.first_open == "camera":
         trials.reverse()
     pairs = 1 if args.first_open else 20
     confirmed = 0
+    clipped = 0
+    stale = 0
     for n in range(pairs):
-        for kind, data in trials:
-            token = f"test_{n}"
+        for index, (kind, data) in enumerate(trials):
+            short = args.resize and index == 1
+            if args.resize and app.window:
+                app.window.set_default_size(480, 235 if short else 680)
+            token = f"test_{kind}_{n}"
             start = open_notice(kind, data, token)
+            if args.resize:
+                # An early reply can arrive before GTK leaves the old height.
+                height = stage.view.get_height()
+                if (short and not 0 < height < 300) or (not short and height <= 500):
+                    stale += 1
+                print("resize", kind, "short" if short else "tall", height, (time.monotonic_ns() - start) // 1000)
             elapsed = 0
             if events:
                 [(cid, ack, visible, when)] = events
@@ -114,7 +149,10 @@ def main():
                         flush=True,
                     )
                 elapsed = (when - start) // 1000
-                confirmed += 1
+                if short:
+                    clipped += 1
+                else:
+                    confirmed += 1
             print(kind, n, elapsed, flush=True)
             events.clear()
             dismiss(kind)
@@ -133,8 +171,13 @@ def main():
     app.window.destroy()
     app.tray.close()
     app.release()
-    print(f"{confirmed}/{2 * pairs} confirmed")
-    assert confirmed == 2 * pairs
+    expected = pairs if args.resize else 2 * pairs
+    print(f"{confirmed}/{expected} confirmed")
+    if args.resize:
+        print(f"{clipped}/{pairs} clipped notices confirmed")
+        print(f"{stale} replies at the wrong height")
+        assert not clipped and not stale
+    assert confirmed == expected
 
 
 if __name__ == "__main__":

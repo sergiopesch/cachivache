@@ -49,26 +49,33 @@ async function pinHelper(win) {
     }};
 }
 
+// Private fixture only. The original plan must survive from before
+// sampling to the final check. Never send a cancellation to GTK here:
+// the final check must work even if that signal is lost.
+function watchNotice(results) {
+    const request = {};
+    const observe = () => ({stable: true, context: request, verifiedTarget: results});
+    const plan = () => planReuse(global, Main, [results.get_buffer_rect()], observe());
+    const reuse = plan();
+    let withdrawn = false;
+    const arm = createReuseGuard(global.stage, () => { withdrawn = true; });
+    const stop = reuse && arm(request, reuse, observe);
+    return {
+        eligible: Boolean(stop),
+        get withdrawn() { return withdrawn; },
+        clear: () => Boolean(plan()),
+        valid: () => Boolean(stop && results.has_focus() && reuse.revalidate(observe())),
+        stop,
+    };
+}
+
 async function coverResults(actor, partial, pinned = null) {
     const helper = pinned?.helper ?? await createHelper(!partial);
     const top = helper.get_meta_window();
     const results = actor.get_meta_window();
-    // The private child PID and unique actor identify only our fixture.
-    // Compare the offline Shell guard with GTK without hiding the actor
-    // or sending a withdrawal that could affect the measured replies.
-    const request = {};
-    const observe = () => ({stable: true, context: request, verifiedTarget: results});
-    const plan = () => planReuse(global, Main, [results.get_buffer_rect()], observe());
-    let withdrawn = false;
-    let reuse;
-    if (pinned) {
-        reuse = plan();
-        if (!reuse || !results.has_focus())
-            throw new Error('Expected clear Results before overlap');
-        const arm = createReuseGuard(global.stage, () => { withdrawn = true; });
-        if (!arm(request, reuse, observe))
-            throw new Error('Could not arm the Shell guard');
-    }
+    const watch = pinned && (pinned.watch ?? watchNotice(results));
+    if (pinned && (!watch.eligible || !results.has_focus()))
+        throw new Error('Expected clear Results before overlap');
     if (partial && !pinned)
         await waitFor(() => top.has_focus() && top.get_frame_rect().height >= 680);
     function moveOverView() {
@@ -96,7 +103,7 @@ async function coverResults(actor, partial, pinned = null) {
         let first = null;
         const paint = global.stage.connect('paint-view', () => {
             if (first === null && covered())
-                first = withdrawn;
+                first = watch.withdrawn;
         });
         try {
             moveOverView();
@@ -110,7 +117,7 @@ async function coverResults(actor, partial, pinned = null) {
         moveOverView();
     }
     await waitFor(covered);
-    if (pinned && (!withdrawn || plan()))
+    if (pinned && (!watch.withdrawn || watch.clear()))
         throw new Error('Shell allowed overlap');
     // Observe the compositor without scheduling frames for the covered client.
     let stayedCovered = true;
@@ -124,7 +131,7 @@ async function coverResults(actor, partial, pinned = null) {
         pinned?.checkFocus();
         await destroyTestWindows();
         await waitFor(() => !global.get_window_actors().includes(helper));
-        if (pinned && (reuse.revalidate(observe()) || !plan()))
+        if (pinned && (watch.valid() || !watch.clear()))
             throw new Error('Expected only a fresh plan to work after uncovering');
     };
 }
@@ -137,14 +144,18 @@ export async function run() {
     await waitFor(() => !Main.overview.visible && !Main.overview.visibleTarget);
     const fixture = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('notice_map.py');
     const focus = GLib.getenv('NOTICE_FOCUS') === '1';
+    const guard = GLib.getenv('NOTICE_GUARD') === '1';
     const above = GLib.getenv('NOTICE_ABOVE') === '1';
-    if (focus && above)
+    const overlay = above || guard;
+    if ((focus && overlay) || (above && guard))
         throw new Error('Choose only one notice fixture');
-    const mode = focus ? '--focus' : above ? '--above' : '--minimise';
+    const mode = focus ? '--focus' : guard ? '--guard' : above ? '--above' : '--minimise';
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), mode],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
-    let uncover, pinned;
+    let uncover, pinned, pending, lastClear;
+    let serial = 0;
+    const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
     let hidden = 0, covered = 0, partial = 0, restored = 0;
     try {
         for (;;) {
@@ -156,10 +167,11 @@ export async function run() {
                 await createTestWindow({width: 240, height: 180, alpha: false});
                 await waitTestWindows();
                 await waitFor(() => global.display.focus_window?.get_wm_class() === 'org.gnome.Shell.PerfHelper');
-                child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
+                reply('ok');
                 continue;
             }
-            if (!['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
+            const probe = guard && /^(watch|check|drop|stale) ([1-9][0-9]*)$/.exec(command);
+            if (!probe && !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -169,11 +181,40 @@ export async function run() {
                 throw new Error('Expected just the shared window');
             const [actor] = actors;
             const win = actor.get_meta_window();
-            if (above && command === 'pin') {
+            if (probe) {
+                const [, action, id] = probe;
+                if (action === 'watch') {
+                    if (pending || id !== String(++serial))
+                        throw new Error('Unexpected notice sequence');
+                    const watch = watchNotice(win);
+                    pending = {id, watch};
+                    if (pinned)
+                        pinned.watch = watch;
+                    reply(watch.eligible ? 'armed' : 'blocked');
+                } else if (pending?.id !== id) {
+                    reply('denied');
+                } else {
+                    const {watch} = pending;
+                    pending = null;
+                    const clear = watch.valid();
+                    watch.stop?.();
+                    if (action !== 'check' && (!clear || !lastClear))
+                        throw new Error('Fault injection requires an unobstructed notice');
+                    if (action === 'stale')
+                        reply(lastClear);
+                    else if (action !== 'drop') {
+                        if (clear)
+                            lastClear = `clear ${id}`;
+                        reply(clear ? lastClear : 'denied');
+                    }
+                }
+                continue;
+            }
+            if (overlay && command === 'pin') {
                 pinned = await pinHelper(win);
-            } else if (above && command === 'above') {
-                if (!pinned)
-                    throw new Error('Missing pinned helper');
+            } else if (overlay && command === 'above') {
+                if (!pinned || (guard && !pinned.watch))
+                    throw new Error('Missing pinned helper or guard');
                 uncover = await coverResults(actor, true, pinned);
                 pinned = null;
                 partial++;
@@ -206,7 +247,7 @@ export async function run() {
                 await waitFor(() => win.has_focus());
                 restored++;
             }
-            child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
+            reply('ok');
         }
         await child.wait_check_async(null);
         if (focus) {
@@ -215,9 +256,11 @@ export async function run() {
             print('Revealed notice checks passed');
             return;
         }
-        if (above) {
-            if (partial !== 2 || restored !== 2)
+        if (overlay) {
+            if (pending || partial !== 2 || restored !== 2)
                 throw new Error('Missing pinned window checks');
+            if (guard && serial !== 10)
+                throw new Error('Missing notice checks');
             print('Shell rejected both pinned overlaps');
             return;
         }

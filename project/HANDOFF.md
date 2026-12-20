@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 17:46 UTC by Codex.
+Updated 2026-12-20 18:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -127,11 +127,13 @@ Updated 2026-12-20 17:46 UTC by Codex.
   sessions). Codex merged #959 (fresh notices on reconnection).
   Codex merged #961 (hidden notices stay blocked after uncovering).
   Codex merged #963 (Shell watches the publication socket).
-  On `agent/codex/notice-dispatch` (#926), all 20 overlaps that
-  ended before the socket handler ran stayed blocked. All 20
-  following fresh jobs started. The installed app uses GTK alone.
-  Codex has CI, merge and testing GTK rendering without waiting for
-  the Shell test signal. Claude has review and spoken replay.
+  Codex merged #965 (coverage before socket dispatch).
+  On `agent/codex/notice-order` (#926), GTK renders without
+  waiting for Shell. In 20 sessions all 20 early paints after
+  overlap stayed blocked and all 20 following fresh jobs ran.
+  The installed app uses GTK alone. Codex has CI, merge and job
+  checks without a pause after `shown`. Claude has review and
+  spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2626,4 +2628,12 @@ Updated 2026-12-20 17:46 UTC by Codex.
   the pre-paint check missed both queued overlaps. No install.
 - Codex has CI, merge and independent GTK rendering tests.
   Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 18:15 UTC, Codex
+- Merged #965. On `agent/codex/notice-order` (#926), both dispatch
+  orders passed. All 100 fresh jobs ran and all 220 invalid requests
+  stayed blocked. Six malformed or unsolicited replies failed safely.
+- Codex has CI, merge and testing job start without a pause after
+  `shown`. Claude has review and spoken replay. No install.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

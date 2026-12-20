@@ -1184,9 +1184,10 @@ camera and try-on failed before the first job.
 3. Shell sends `observed` on the test channel. Only then does the
    brain send the trial details to Shell. The original deadline
    still applies. This exchange provides no evidence of a paint.
-4. GTK waits for `armed` or `blocked` before rendering the queued
-   card. The paint must match the original identity. The job still
-   needs its own live pipe and launcher binding.
+4. GTK renders the disclosure directly from StageLink. It can
+   report a paint before Shell consumes the writer. Only the
+   original card, kind and acknowledgement can match. The job
+   still needs its own live pipe and launcher binding.
 
 In the earlier 14-request runs (#963), 20 private GNOME 48.7 sessions
 produced 80/80 fresh starts and 0/200 invalid starts. Shell refused
@@ -1204,11 +1205,11 @@ waiting or the socket handler, whichever runs first, creates the
 watch. The handler takes that same watch even if it already refused
 the view or withdrew. A failed observation ends the trial.
 
-Request 15 (`queued`) holds the consumer until the writer is readable,
-the pinned window covers Results for a paint and the helper disappears.
-The socket must still be readable. GTK then renders in the clear and
-sends the raw paint reply despite the refusal. Expect an empty, closed
-pipe before the original deadline and one start on request 16.
+Request 15 (`queued`) holds the consumer through a covered paint.
+The helper disappears before Shell consumes the writer. GTK can
+render during the overlap. It sends a raw paint reply despite the
+refusal. Expect an empty, closed pipe before the original deadline
+and one start on request 16.
 
 ```text
 delivery camera queued 0
@@ -1228,8 +1229,33 @@ Separate controls accepting that decision started both fake jobs.
 This tests one outstanding notice at a time. Coverage starts with
 the first observed readable socket. It cannot prove visibility
 before that point or detect changes entirely between paints. The
-fixture still delays rendering until Shell responds. The installed
-desktop has neither this handshake nor a Shell guard (#926).
+installed desktop has neither this handshake nor a Shell guard (#926).
+
+##### GTK paint before writer dispatch
+
+Only in `NOTICE_JOB=session`, GTK no longer waits for an `armed`
+or `blocked` signal. Shell checks the expected visibility locally.
+The test controls which message Shell handles first, without sleeps
+or a longer deadline. The hub always sends the writer before the card.
+
+- Request 1 handles the writer first. Requests 2 through 14 race
+  the two reads.
+- On requests 15 and 16 Shell reads the GTK paint first. The
+  descriptor socket must already be readable. Shell retains that
+  one line while consuming the writer and then checks its sequence,
+  card and acknowledgement against the original publication. The
+  interrupted request stays blocked. The clear one runs once.
+
+Expect `Paint before writer dispatch` to include 15 and 16 and
+exclude 1. The fixture still pauses at the session label after
+`shown` to test interruptions before job start.
+
+On private GNOME 48.7 all 20 sessions at the scales and renderers
+above reported 15 and 16. All 100 fresh jobs ran once. None of the
+220 invalid requests started a job. In separate controls, replacing
+the last paint with an unsolicited line before publication, the
+previous sequence number or a wrong acknowledgement stopped the
+trial before the last job for both camera and try-on.
 
 ##### Recovering from launcher disconnection
 

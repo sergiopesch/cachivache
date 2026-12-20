@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking a separate reader per notice from Shell to the
+brain on `agent/codex/notice-channel` (#926, #709).
+
 Codex bound [out-of-order notice checks](../../clients/linux/desktop/README.md#out-of-order-notice-replies)
 to each publication on `agent/codex/notice-order` (#926, #709).
 In six socket trials, either job could lose its evidence without

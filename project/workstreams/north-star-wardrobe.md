@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is connecting explicit Results and Status menu actions to the
+shared window and checking first frames on `agent/codex/tray-results` (#709).
+
 Codex tested [opening the first unread answer](../../clients/linux/desktop/shell/README.md#opening-the-first-unread-answer)
 on `agent/codex/stage-startup` (#709). Following #895, dropping the
 body font shortened first tray delivery but slowed opening from

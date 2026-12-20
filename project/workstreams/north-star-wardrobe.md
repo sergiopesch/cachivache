@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-source` (#926, #709) is starting Shell
+checks from actual publications in the supervised session.
+
 Codex tested [covered notices in supervised sessions](../../clients/linux/desktop/README.md#notices-painted-under-a-pinned-window)
 on `agent/codex/notice-covered` (#926, #709). All 40 hidden
 notices stayed blocked even after uncovering and a raw GTK reply.

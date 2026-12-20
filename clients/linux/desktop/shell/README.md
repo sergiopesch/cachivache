@@ -152,7 +152,7 @@ if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
   grep -q '^Layout Stop check passed' /tmp/shell.log
   grep -q '^Surface check passed' /tmp/shell.log
   if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
-elif [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-timing ]; then
+elif [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-timing ] || [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-settled ]; then
   grep -q '^Tray timing passed' /tmp/shell.log
   if grep -Eq 'Script failed|CRITICAL|Traceback|JS ERROR' /tmp/shell.log; then exit 1; fi
 elif [ "${CACHIVACHE_TEST_SURFACE:-}" = lifecycle ]; then
@@ -253,7 +253,51 @@ checks both icon names over D-Bus separately. The sum (`total_us`)
 excludes startup, speech and the time taken by a panel to draw the
 icon. This private session has no panel host.
 
-Cloud software rendering, 20 sessions per version on 20 Dec 2026.
+To separate startup work from delivery, repeat the command with
+`CACHIVACHE_TEST_SURFACE=tray-settled`. This control waits until at
+least 350 ms after GTK receives the page’s loaded message. Both modes
+report the elapsed time from that message to submission as `page_age_us`.
+Shell checks that both answers use the same page and rejects an early
+start in the control. The wait is outside `total_us`. Only the test
+waits. Adding that wait to the app would delay the first answer.
+
+### First answer by page age
+
+GNOME 50.2, software rendering, 20 Dec 2026. Run 20 pairs of fresh
+sessions, one at a time, alternating which mode goes first. Page age
+is the observed range in ms. Delivery intervals are median / nearest-rank
+p95 in ms, computed separately for each column.
+
+| Mode | Answer | Page age | To shown | Shown to both signals | Total | Total ≤ 16 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| tray-timing | First | 0.072–8.797 | 15.40 / 21.21 | 1.05 / 10.61 | 17.15 / 30.63 | 7/20 |
+| tray-settled | First | 350.588–352.763 | 6.54 / 11.58 | 1.31 / 2.82 | 7.69 / 13.26 | 19/20 |
+| tray-timing | Repeat | 225.388–254.105 | 2.03 / 4.99 | 1.51 / 2.71 | 3.52 / 6.94 | 20/20 |
+| tray-settled | Repeat | 567.047–585.962 | 2.02 / 7.25 | 1.34 / 1.90 | 3.21 / 9.02 | 20/20 |
+
+Most of the difference in first delivery came before `shown`. Even on
+the older page the first card took longer than the repeat. All 40
+sessions passed. Eight logged a closed bus at WebKit shutdown.
+
+In 20 additional pairs, disposable copies of the test and stage
+sent a marker on entry to `card()`. GTK measured from submission to
+receipt of that marker. The page separately used `performance.now()`
+to time entry through `restoreReadingPosition()`, reporting after
+`shown`. All cards were hidden. These probes add work and are absent
+from the table above and the app.
+
+| First answer | GTK submission to marker receipt (ms) | Page handling (ms) |
+| --- | ---: | ---: |
+| tray-timing | 10.93 / 15.90 | 4 / 5 |
+| tray-settled | 2.19 / 6.60 | 5 / 8 |
+
+The larger change was in the marker round trip. It includes scheduling
+and communication in both directions, so it cannot isolate the cost of
+dispatch to WebKit. The two intervals can overlap. Do not add them.
+
+### Earlier comparison across Shell versions
+
+Cloud software rendering in #893, 20 sessions per version on 20 Dec 2026.
 Run one session at a time and alternate which version goes first.
 Times in ms are medians and nearest-rank p95s across the same 20
 pairs for each version. Compute percentiles separately for each

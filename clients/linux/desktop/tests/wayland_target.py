@@ -35,6 +35,13 @@ wait_for_headings = (
 )
 cancelled = cancel_switch or cancel_delivery or wait_for_headings
 tray_start = None
+page_ready = None
+minimum_age_us = 350_000 if os.environ.get("CACHIVACHE_TEST_SURFACE") == "tray-settled" else 0
+
+
+def on_page(loaded):
+    global page_ready
+    page_ready = GLib.get_monotonic_time() if loaded else None
 
 
 def on_results(available, reveal=False, *, unread):
@@ -49,7 +56,7 @@ def on_results(available, reveal=False, *, unread):
             raise RuntimeError("timed answer was not delivered in the background")
         if results != {"c_timed"} or unread != 1 or app.unread_results != 1:
             raise RuntimeError("expected one unread background answer")
-        print(f"tray-timing {tray_start} {shown}", flush=True)
+        print(f"tray-timing {page_ready} {tray_start} {shown}", flush=True)
         tray_start = None
     elif populating:
         if result.get_mapped() or results != prior or unread != 1:
@@ -129,7 +136,7 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
             for raw in held.values():
                 self._apply(self.state.from_page(raw, mapped=self._mapped()))
 
-    app.stage_window = FixtureStage(app, lambda *_: None, lambda *_: None, on_results=on_results)
+    app.stage_window = FixtureStage(app, lambda *_: None, on_page, on_results=on_results)
     app.stage_window.window.set_child(None)
     result = app.stage_window.view
 else:
@@ -265,9 +272,15 @@ def finish_answer(cid, mark, text):
 def time_answer():
     global tray_start
     # A live stage accepts cards only after the renderer has loaded.
-    if not app.stage_window.state.loaded:
+    if page_ready is None or not app.stage_window.state.loaded:
         return GLib.SOURCE_CONTINUE
-    tray_start = GLib.get_monotonic_time()
+    # Only the control run waits. Keep that wait outside the measured path.
+    start = GLib.get_monotonic_time()
+    remaining = minimum_age_us - (start - page_ready)
+    if remaining > 0:
+        GLib.timeout_add((remaining + 999) // 1000, time_answer)
+        return GLib.SOURCE_REMOVE
+    tray_start = start
     answer("c_timed")
     return GLib.SOURCE_REMOVE
 

@@ -17,6 +17,8 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is measuring first-open notice latency on `agent/codex/notice-start` (#709).
+
 Codex checked [notice visibility](../../clients/linux/desktop/README.md#notice-visibility-on-wayland)
 on `agent/codex/notice-map` (#709). Waiting for native mapping and
 a nonzero viewport before the two visibility checks raised confirmations

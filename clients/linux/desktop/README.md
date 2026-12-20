@@ -57,7 +57,11 @@ Shell extension is available, GNOME controls both placement and focus.
 For a live try-on, open **Results** within 30 seconds (or the remaining
 task time, if shorter). Your photo stays local until the provider notice
 has appeared in the visible window. Dismiss before that or let the
-request expire to cancel the upload.
+request expire to cancel the upload. When Results opens, the desktop
+waits for the window to map and the page to have a size. WebKit then
+checks the whole provider line or camera instructions on two consecutive
+animation frames. The desktop checks the window again before confirming.
+Reading the heading alone cannot confirm either notice.
 
 This applies to cards received by the desktop renderer. It does not
 control browser launches, notification fallbacks or where GNOME places
@@ -150,6 +154,51 @@ These captures use sample requests and the Cachivache icons from [#271](https://
   ```sh
   xvfb-run -a dbus-run-session -- /usr/bin/python3 clients/linux/desktop/tests/app_e2e.py --check-stage
   ```
+
+### Notice visibility on Wayland
+
+Run from the repository root with WebKitGTK 6.0 and the
+[headless Shell prerequisites](shell/README.md#headless-wayland-check)
+in a disposable cloud session. Only the local test callback receives
+confirmations. The fixture never starts a camera or contacts a provider.
+
+```sh
+bwrap --ro-bind / / --tmpfs /tmp --tmpfs /run --dev /dev --proc /proc \
+  --unshare-net --unshare-pid --die-with-parent \
+  env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run \
+  GSETTINGS_BACKEND=memory GDK_BACKEND=wayland GSK_RENDERER=cairo \
+  LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none XDG_SESSION_TYPE=wayland \
+  WEBKIT_DISABLE_DMABUF_RENDERER=1 sh -es <<'SH'
+mkdir -m700 "$HOME" "$XDG_RUNTIME_DIR"
+timeout -k 3 140 dbus-run-session -- sh -ec '
+  export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+  gnome-shell --headless --no-x11 --virtual-monitor=1366x960 \
+    --wayland-display=cv-target-test >/tmp/shell.log 2>&1 &
+  pid=$!
+  export WAYLAND_DISPLAY=/tmp/run/cv-target-test
+  for i in $(seq 1 50); do test -S "$WAYLAND_DISPLAY" && break; sleep .1; done
+  /usr/bin/python3 clients/linux/desktop/tests/notice_map.py
+  kill "$pid"
+  wait "$pid" || :
+'
+SH
+```
+
+The fixture alternates which notice goes first in 20 pairs. Each line
+gives the kind, pair and microseconds from delivery to confirmation
+(zero for a miss). It also checks a withdrawn notice and a clipped one.
+For a baseline, run the same test file with the desktop package and
+stage assets from 677f72ed. The final assertion fails on any miss.
+
+| Private Shell | Confirmed before → after | Median / p95 before (ms) | Median / p95 after (ms) |
+| --- | --- | --- | --- |
+| 48.7 | 27/40 → 40/40 | 24.06 / 35.00 | 44.69 / 124.34 |
+| 50.2 | 25/40 → 40/40 | 23.88 / 36.25 | 44.48 / 63.39 |
+
+Waiting for mapping increased confirmation time. Timings include only
+successful callbacks and use nearest-rank p95. They exclude the missed
+requests that could otherwise time out. This measures the software
+checks only. Actual display timing and occlusion remain unverified.
 
 ### Status window check
 

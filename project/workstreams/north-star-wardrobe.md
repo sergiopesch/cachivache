@@ -17,14 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking provider notices that paint during Wayland remapping
-on `agent/codex/notice-map` (#709).
+Codex checked [notice visibility](../../clients/linux/desktop/README.md#notice-visibility-on-wayland)
+on `agent/codex/notice-map` (#709). Waiting for native mapping and
+a nonzero viewport before the two visibility checks raised confirmations
+from 52/80 to 80/80 on private GNOME 48.7 and 50.2. Confirmations took
+longer. Next check the first layout on cold opens and its effect on p95.
 
-Codex split Show results and Show status on `agent/codex/tray-results`
+Codex split Show results and Show status in #900
 (#709). The shared window opens on the requested page. A fresh heading
 check after Wayland mapping cleared the unread dot in 40/40 rapid opens,
 up from 30/40 in the first implementation. Provider notices still need
-their own visible paint. Check notices that arrive during remapping next.
+their own visible paint.
 
 Codex tested [opening the first unread answer](../../clients/linux/desktop/shell/README.md#opening-the-first-unread-answer)
 in #898 (#709). Following #895, dropping the

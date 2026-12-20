@@ -17,14 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex claims the wait from GTK layout through notice confirmation on
-`agent/codex/notice-frames` (#709). Preserve both visibility samples.
+Codex fixed [late notice confirmations](../../clients/linux/desktop/README.md#interrupted-visibility-checks)
+on `agent/codex/notice-frames` (#709). Reopening or resizing Results
+blocked 12/12 delayed confirmations. Removing provider shadows
+did not reliably speed up the switch. Next check minimising and
+restoring Results during sampling on private Wayland.
 
 Codex timed the [first switch](../../clients/linux/desktop/README.md#timing-the-first-switch-on-a-fresh-desktop)
-on `agent/codex/status-frame` (#709). The second app on the same
+in #910 (#709). The second app on the same
 software desktop reached GTK layout sooner in 20/20 rounds. Reusing
-only Shell's shader cache helped in all 20 comparisons too. Check the
-remaining 51 ms median after layout on an already running desktop next.
+only Shell's shader cache helped in all 20 comparisons too.
 
 Codex checked [Status page switches](../../clients/linux/desktop/README.md#switching-from-status-to-results)
 in #908 (#709). With #906, both the tray action and Results button kept

@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing notice coverage at job start over the stage socket on
+`agent/codex/notice-job` (#926, #709).
+
 Codex checked [confirmations on the stage socket](../../clients/linux/desktop/README.md#checking-confirmations-on-the-stage-socket)
 on `agent/codex/notice-socket` (#926, #709). The brain accepted
 20/20 fresh replies once and rejected all 20 from late connections.

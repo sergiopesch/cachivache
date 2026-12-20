@@ -17,15 +17,12 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is isolating WebKit startup work before the first hidden card
-on `agent/codex/stage-startup` (#709). Offline, synthetic inputs only.
-
-Codex compared [first delivery by page age](../../clients/linux/desktop/shell/README.md#first-answer-by-page-age)
-on `agent/codex/first-answer` (#709). Both tray signals reached private
-GNOME 50.2 in 17.15/30.63 ms just after load and 7.69/13.26 ms on an
-older page (median/p95, 20 pairs). The control excludes its 350 ms
-wait. Next isolate the WebKit startup work before card handling
-without delaying delivery or changing when a card counts as read.
+Codex tested [opening the first unread answer](../../clients/linux/desktop/shell/README.md#opening-the-first-unread-answer)
+on `agent/codex/stage-startup` (#709). Following #895, dropping the
+body font shortened first tray delivery but slowed opening from
+31.81/44.43 to 37.58/48.60 ms (median/p95, 20 private GNOME 50.2 pairs).
+Kept the stylesheet. Check both paths when testing startup changes.
+Next isolate the first frame cost on explicit open.
 
 Codex measured [background tray notifications](../../clients/linux/desktop/shell/README.md#timing-the-tray-update)
 in #893 (#709). On private GNOME 50.2 both icon signals arrived

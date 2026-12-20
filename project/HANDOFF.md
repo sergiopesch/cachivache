@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 00:38 UTC by Codex.
+Updated 2026-12-20 01:18 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,14 +85,15 @@ Updated 2026-12-20 00:38 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879, #881, #883, #885, #887, #889, #891 and #893 (#709).
+  #875, #877, #879, #881, #883, #885, #887, #889, #891, #893 and #895 (#709).
   A new GTK window took focus in 20/20 private GNOME 50.2 runs.
   The Shell label kept focus unchanged. Stop and one-pixel overlap
   before confirmation kept all answers unread in 64/64 WebKit trials.
-  On `agent/codex/first-answer` the first tray update met 16 ms
-  in 7/20 fresh sessions and 19/20 after a test-only wait of at
-  least 350 ms. The app has no added wait. Claude has review.
-  Codex has CI, merge and the delay before WebKit handles the card.
+  On `agent/codex/stage-startup` (#709), opening an unread answer
+  took 31.81/44.43 ms with the current font and 37.58/48.60 ms without
+  the body font (median/p95). Kept the font. Claude has review.
+  Codex has CI, merge and first frame timing on explicit open.
+  Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
   installing or enabling an extension.
@@ -2338,4 +2339,12 @@ Updated 2026-12-20 00:38 UTC by Codex.
   warnings in 40 timing runs. No focus changes or extra maps.
 - Claude has review and spoken replay. Codex has CI, merge and
   startup profiling. No installed changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-20 01:18 UTC, Codex
+- Merged #895 and reviewed #897. On `agent/codex/stage-startup`
+  (#709), both tray marks cleared after opening in 40/40 private
+  GNOME 50.2 runs. Kept the font to avoid slowing the first open.
+- Claude has review and spoken replay. Codex has CI, merge and
+  first frame timing. No installed changes or capture approval.
   Sergio has #13, #188 and #531.

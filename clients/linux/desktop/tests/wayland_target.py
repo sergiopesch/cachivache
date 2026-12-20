@@ -99,6 +99,7 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
         # even when Shell has already hidden the actor. Hold observations
         # from the switch through confirmation, one per fixture answer.
         def __init__(self, *args, **kwargs):
+            self.open_start = self.open_paint = None
             self.held = {}
             self.resetting_tray = False
             super().__init__(*args, **kwargs)
@@ -130,6 +131,32 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
                 if self.state.live or app.has_results or app.unread_results:
                     raise RuntimeError("dismissal left an answer in the stage or tray")
                 print("tray-reset", flush=True)
+
+        def open_answer(self):
+            if self._mapped() or app.window.get_visible() or app.unread_results != 1:
+                raise RuntimeError("expected an unread answer before opening")
+            if self.state.results != {"c_timed"} or self.state.unread != 1 or "c_timed" not in self.state.arrived:
+                raise RuntimeError("expected a hidden answer awaiting its first paint")
+            self.open_paint = None
+            self.open_start = GLib.get_monotonic_time()
+            app.show_window(results=True)
+
+        def _apply(self, effects):
+            super()._apply(effects)
+            if self.open_start is None:
+                return
+            # Only the validated paint effect counts. The heading observation
+            # may arrive on either side of it. Neither alone completes the test.
+            if any(effect[:3] == ("painted", "c_timed", "ready") for effect in effects):
+                if not self._mapped():
+                    raise RuntimeError("painted a hidden answer")
+                self.open_paint = GLib.get_monotonic_time()
+            if self.open_paint is None or self.state.unread:
+                return
+            if not self._mapped() or self.state.results != {"c_timed"} or not app.has_results or app.unread_results:
+                raise RuntimeError("opening lost the answer or left it unread")
+            print(f"tray-open {page_ready} {self.open_start} {self.open_paint}", flush=True)
+            self.open_start = None
 
         def confirm(self):
             held, self.held = self.held, {}
@@ -433,6 +460,8 @@ def command(_source, _condition):
     elif line == "tray-timing":
         if time_answer():
             GLib.timeout_add(10, time_answer)
+    elif line == "tray-open":
+        app.stage_window.open_answer()
     elif line == "tray-reset":
         # Wait for WebKit's empty page before timing a fresh card.
         app.stage_window.resetting_tray = True

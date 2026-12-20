@@ -152,6 +152,9 @@ if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
   grep -q '^Layout Stop check passed' /tmp/shell.log
   grep -q '^Surface check passed' /tmp/shell.log
   if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+elif [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-open ]; then
+  grep -q '^Tray open passed' /tmp/shell.log
+  if grep -Eq 'Script failed|CRITICAL|Traceback|JS ERROR' /tmp/shell.log; then exit 1; fi
 elif [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-timing ] || [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-settled ]; then
   grep -q '^Tray timing passed' /tmp/shell.log
   if grep -Eq 'Script failed|CRITICAL|Traceback|JS ERROR' /tmp/shell.log; then exit 1; fi
@@ -260,6 +263,38 @@ report the elapsed time from that message to submission as `page_age_us`.
 Shell checks that both answers use the same page and rejects an early
 start in the control. The wait is outside `total_us`. Only the test
 waits. Adding that wait to the app would delay the first answer.
+
+### Opening the first unread answer
+
+Use the same headless command with `CACHIVACHE_TEST_SURFACE=tray-open`
+in place of `tray-timing`. Look for `Tray timing first`,
+`Tray open to_painted_us` and `Tray open passed`. After the first
+quiet delivery and its focus check, the fixture explicitly opens
+Results instead of dismissing the answer. Only this request may map
+the Results window. No input events or panel host are involved.
+
+GTK times the call to `show_window(results=True)` through the
+validated `painted` reply from the same page. WebKit sends it from the second
+animation callback. The test cannot measure display latency.
+The answer must still be present. The test also waits for its heading
+to count as viewed, checks one Results map and a first frame in Shell,
+and requires fresh signals and reset values for both tray icons.
+The heading may be observed before or after the paint reply.
+
+On 20 Dec 2026 we compared the current stage with a disposable copy
+that removed only `font-family: system-ui, sans-serif` from `body`
+in `stage/stage.css`. Run 20 pairs of fresh sessions, alternating
+which stylesheet goes first. Private GNOME 50.2, 1366 × 960,
+software rendering, median/nearest-rank p95 in ms.
+
+| Stage | Submission to shown | Submission to both tray signals | Open to painted |
+| --- | ---: | ---: | ---: |
+| Current | 13.03/17.88 | 13.94/20.59 | 31.81/44.43 |
+| Without body font | 5.80/9.52 | 7.48/21.19 | 37.58/48.60 |
+
+Keep the body font. The alternative delivered the hidden answer
+sooner but took longer to open it. All 40 sessions passed.
+Seven logged a closed bus at WebKit shutdown.
 
 ### First answer by page age
 

@@ -351,6 +351,7 @@ export async function run() {
         return 'retired';
     }
     let serial = 0, previousAck, queued;
+    const earlyPaints = [];
     function resultsActor() {
         const actors = global.get_window_actors().filter(actor =>
             actor.get_meta_window().get_pid() === Number(child.get_identifier()));
@@ -381,18 +382,43 @@ export async function run() {
                     () => watchNotice(resultsActor().get_meta_window(), hub.close));
                 publication = hub.publication();
             }
-            const event = await (publication ? Promise.race([reading, publication]) : reading);
-            const published = !Array.isArray(event);
+            // Exercise both orders without making GTK wait. Take the writer
+            // first on request 1 and the GTK line first on 15 and 16.
+            let event;
+            if (!publication || serial >= 14)
+                event = await reading;
+            else if (serial === 0)
+                event = await publication;
+            else
+                event = await Promise.race([reading, publication]);
             let command = '';
+            if (Array.isArray(event)) {
+                if (event[0] === null)
+                    break;
+                command = new TextDecoder().decode(event[0]);
+                const paint = command.startsWith('check ');
+                // A delayed WebKit reply can also request cover before
+                // dispatch. The initial cover setup has no writer yet.
+                if (publication && (paint || (command === 'above' && shared.readable()))) {
+                    // The writer precedes the card on the stage. Never let an
+                    // unsolicited paint wait for a future publication. Leave
+                    // this read intact for full identity checks next turn.
+                    if (paint) {
+                        if (!shared.readable())
+                            throw new Error('Paint without a queued publication');
+                        earlyPaints.push(serial + 1);
+                    }
+                    event = await publication;
+                    command = '';
+                } else {
+                    reading = null;
+                }
+            }
+            const published = !Array.isArray(event);
             if (published) {
                 publication = null;
                 if (event.condition !== GLib.IOCondition.IN)
                     throw new Error('Notice channel lost');
-            } else {
-                reading = null;
-                if (event[0] === null)
-                    break;
-                command = new TextDecoder().decode(event[0]);
             }
             if (reuse && command.startsWith('supervisor ')) {
                 if (supervisor || pending)
@@ -542,8 +568,8 @@ export async function run() {
                     }
                     pending = {id, watch, hub, fault};
                     if (published) {
-                        // Arm before reading any test instructions. The stage
-                        // can only paint once this original watch is in place.
+                        // A paint may already be waiting. Keep the original
+                        // watch while reading the writer and trial details.
                         ({deadline, fault} = await hub.published(serial));
                         pending.fault = fault;
                     } else if (shared) {
@@ -585,7 +611,14 @@ export async function run() {
                     }
                     if (pinned)
                         pinned.watch = watch;
-                    step(watch.eligible && !watch.withdrawn ? 'armed' : 'blocked');
+                    const status = watch.eligible && !watch.withdrawn ? 'armed' : 'blocked';
+                    if (session) {
+                        const expected = ['covered', 'queued'].includes(fault) ? 'blocked' : 'armed';
+                        if (status !== expected)
+                            throw new Error(`Notice ${id} was ${status}, expected ${expected}`);
+                    } else {
+                        step(status);
+                    }
                 } else if (delivery) {
                     if (action !== 'check' || pending?.id !== id || pending.sent)
                         throw new Error('Expected an unused notice');
@@ -693,6 +726,11 @@ export async function run() {
                 throw new Error('Unexpected notice records');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
+            if (session) {
+                if (earlyPaints.includes(1) || !earlyPaints.includes(15) || !earlyPaints.includes(16))
+                    throw new Error('Missing independent GTK paint orders');
+                print('Paint before writer dispatch', ...earlyPaints);
+            }
             const covers = session ? 4 : loss || changeOwner ? 0 : 1;
             if (pending || shared || uncover || partial !== covers || restored !== covers || serial !== expected)
                 throw new Error('Missing return checks');

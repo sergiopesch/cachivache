@@ -17,12 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested [overlap before the socket handler runs](../../clients/linux/desktop/README.md#overlap-before-the-socket-handler-runs)
-on `agent/codex/notice-dispatch` (#926, #709). Shell kept the
-first watch through uncovering. All 20 queued overlaps stayed
-blocked and all 20 following fresh jobs started. Next let GTK
-render without waiting for the Shell test signal and check both
-arrival orders. The installed app still uses GTK alone.
+Codex tested [independent GTK rendering](../../clients/linux/desktop/README.md#gtk-paint-before-writer-dispatch)
+on `agent/codex/notice-order` (#926, #709). Both dispatch orders
+passed in 20 sessions. All 20 early paints after overlap stayed
+blocked. All 20 following fresh jobs started. Next run the job
+check without pausing the session after `shown`. The installed
+app still uses GTK alone.
+
+Codex merged [overlap before the socket handler runs](../../clients/linux/desktop/README.md#overlap-before-the-socket-handler-runs)
+in #965. Shell kept the first watch through uncovering. All 20
+queued overlaps stayed blocked and all 20 following jobs ran.
 
 Codex merged [starting the watch from publication](../../clients/linux/desktop/README.md#starting-the-watch-from-publication)
 in #963. Shell received no advance request from GTK. All 80 fresh

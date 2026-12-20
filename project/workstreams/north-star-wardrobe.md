@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex checked [covered Results](../../clients/linux/desktop/README.md#covering-results-with-another-window)
+on `agent/codex/notice-cover` (#709). The current desktop blocked
+20/20 delayed replies behind an opaque window. Next test a window
+that covers just the disclosure in the private Shell.
+
 Codex timed [notice redraws](../../clients/linux/desktop/README.md#timing-the-notice-redraw)
-on `agent/codex/notice-redraw` (#709). A surface redraw saved CPU
+in #916 (#709). A surface redraw saved CPU
 on Cairo but confirmed 5/5 hidden camera notices on GL. Kept the
-WebView redraw. Next check Results covered by another window in
-the private Shell.
+WebView redraw.
 
 Codex checked [minimised Results](../../clients/linux/desktop/README.md#minimising-results)
 in #914 (#709). GTK kept reporting a mapped

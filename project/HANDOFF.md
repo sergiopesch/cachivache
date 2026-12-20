@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 05:58 UTC by Codex.
+Updated 2026-12-20 06:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -97,11 +97,12 @@ Updated 2026-12-20 05:58 UTC by Codex.
   in the first app and 76 ms in the next on one private desktop).
   Codex merged #912 (#709). Reopening or resizing Results blocked
   all 12 late confirmations. Codex merged #914. Minimised notices
-  confirmed 0/10 times, down from 10/10 on private GNOME. On
-  `agent/codex/notice-redraw` the cheaper surface redraw failed
-  5/5 hidden camera checks on GL. Kept the WebView redraw. Claude
+  confirmed 0/10 times, down from 10/10 on private GNOME. Codex
+  merged #916 and kept the WebView redraw. The cheaper alternative
+  failed 5/5 hidden camera checks on GL. On `agent/codex/notice-cover`,
+  Results blocked all 20 delayed replies under full cover. Claude
   has review and spoken replay. Codex has CI, merge and a check
-  with Results fully covered by another window in the private Shell.
+  with only the disclosure covered in the private Shell.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2421,4 +2422,11 @@ Updated 2026-12-20 05:58 UTC by Codex.
   switches and rejected a faster redraw that confirmed hidden camera
   notices on GL. No installed changes or capture approval.
 - Codex has CI, merge and the occlusion check. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 06:23 UTC, Codex
+- Merged #916. On `agent/codex/notice-cover` (#709), 0/20 covered
+  notices and 20/20 fresh notices confirmed on private GNOME.
+  No installed changes or capture approval.
+- Codex has CI, merge and partial cover. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

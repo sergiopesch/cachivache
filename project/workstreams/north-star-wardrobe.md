@@ -17,15 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-start` (#926, #709) is checking job
-start without pausing the session after the paint reply.
+Codex tested [job start without a pause after shown](../../clients/linux/desktop/README.md#job-start-without-a-pause-after-shown)
+on `agent/codex/notice-start` (#926, #709). All 100 fresh jobs ran
+and all 220 invalid requests stayed blocked. Next let the launcher
+manage the per-publication pipe lifetime without the test driver
+opening and closing each request. The installed app uses GTK alone.
 
-Codex tested [independent GTK rendering](../../clients/linux/desktop/README.md#gtk-paint-before-writer-dispatch)
-on `agent/codex/notice-order` (#926, #709). Both dispatch orders
-passed in 20 sessions. All 20 early paints after overlap stayed
-blocked. All 20 following fresh jobs started. Next run the job
-check without pausing the session after `shown`. The installed
-app still uses GTK alone.
+Codex merged [independent GTK rendering](../../clients/linux/desktop/README.md#gtk-paint-before-writer-dispatch)
+in #967. Both dispatch orders passed in 20 sessions. All 20 early
+paints after overlap stayed blocked. All following fresh jobs ran.
 
 Codex merged [overlap before the socket handler runs](../../clients/linux/desktop/README.md#overlap-before-the-socket-handler-runs)
 in #965. Shell kept the first watch through uncovering. All 20

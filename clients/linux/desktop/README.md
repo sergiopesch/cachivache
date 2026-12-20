@@ -1147,7 +1147,7 @@ in the brain process. One WebSocket session sends sixteen text requests
 through the real dispatcher, keeping the same stage socket. GTK
 renders each disclosure and reports the generated card ID and
 acknowledgement to Shell. The fixture skips intermediate working
-cards and previous results. It pauses at the session label after
+cards and previous results. By default it pauses at the session label after
 `shown` so Shell can interrupt the job before `take_shown`.
 
 “Take my picture” uses dry-run and a fake camera. “Try it on” uses
@@ -1166,6 +1166,41 @@ paint deadline still has time left.
 session camera overlap result 1 1 1 0
 session camera fresh result 1 1 0 1
 ```
+
+##### Job start without a pause after shown
+
+Repeat the same private GNOME runs with `NOTICE_JOB=session` and
+`NOTICE_DIRECT=1` inside the clean environment. Expect the same
+sixteen results and `Session ran without a pause after shown`.
+
+The brain leaves the real session label callback in place. It
+checks the launcher PID after Shell observes the writer, before
+giving Shell the trial details. GTK injects interruptions **before**
+sending `shown`. After that message Shell only reads the outcome.
+There is no `seen` or `resume` exchange. The brain checks the live
+binding and pipe locally inside `take_shown`. The fixture samples
+the pipe there too, immediately before the one-use read.
+
+- `late` holds the raw reply until the original receipt expires.
+- `lost` and `overlap` leave a positive record and a closed writer.
+- `vanish` rechecks the launcher PID after the connection drops.
+  `retire` keeps the successful PID check and a readable, open
+  pipe. Both wait for the bus to deliver the loss before GTK
+  sends its reply. Only the local binding check can catch `retire`.
+- In `delayed`, `covered` and `queued` the pipe is empty and closed.
+
+On private GNOME 48.7, run twice at scale 1 and three times at
+scale 2 per renderer (Cairo and GL) and kind. Across 20 direct
+sessions, all 100 fresh jobs started once. No invalid request
+started a job (0/220), including 20/20 launcher retirements and
+60/60 delayed, covered or queued notices. In separate controls
+that ignored the local launcher binding, both `retire` jobs
+started and the tests failed.
+
+Keep the default run as well. It exercises a different order, with
+interruptions after the brain has already accepted the paint.
+Neither mode covers a loss the bus has yet to deliver, or a change
+after the final local check. Only the fixture supplies the launcher.
 
 ##### Starting the watch from publication
 
@@ -1247,7 +1282,7 @@ or a longer deadline. The hub always sends the writer before the card.
   interrupted request stays blocked. The clear one runs once.
 
 Expect `Paint before writer dispatch` to include 15 and 16 and
-exclude 1. The fixture still pauses at the session label after
+exclude 1. The default run still pauses at the session label after
 `shown` to test interruptions before job start.
 
 On private GNOME 48.7 all 20 sessions at the scales and renderers

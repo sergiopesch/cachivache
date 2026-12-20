@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims first layout timing on `agent/codex/status-frame` (#709).
+Separate desktop startup from the first Status frame and Results switch.
+
 Codex checked [Status page switches](../../clients/linux/desktop/README.md#switching-from-status-to-results)
 on `agent/codex/notice-switch` (#709). With #906, both the tray action
 and Results button kept the shared window open. All 80 tall notices

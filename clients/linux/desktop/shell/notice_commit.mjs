@@ -25,3 +25,45 @@ export function createNoticeCommit(id, deadlineUs, watch, current, now, record) 
         record(id);
     };
 }
+
+// One outstanding descriptor. A compositor paint can run before the
+// socket callback. Keep the very first watch, even if already refused.
+export function queueNotice(stage, readable, arm) {
+    let signal, watch, failed = false;
+    function detach() {
+        if (signal) {
+            stage.disconnect(signal);
+            signal = null;
+        }
+    }
+    function sample() {
+        if (!signal)
+            return;
+        try {
+            if (!readable())
+                return;
+            detach();
+            watch = arm();
+        } catch {
+            failed = true;
+            detach();
+        }
+    }
+    signal = stage.connect('before-paint', sample);
+    return {
+        take() {
+            sample();
+            detach();
+            if (failed || !watch)
+                throw new Error('Missing publication watch');
+            const original = watch;
+            watch = null;
+            return original;
+        },
+        stop() {
+            detach();
+            watch?.stop?.();
+            watch = null;
+        },
+    };
+}

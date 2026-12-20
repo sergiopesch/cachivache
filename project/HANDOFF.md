@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 17:20 UTC by Codex.
+Updated 2026-12-20 17:46 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -126,12 +126,12 @@ Updated 2026-12-20 17:20 UTC by Codex.
   travels with the writer) and #957 (supervised camera and try-on
   sessions). Codex merged #959 (fresh notices on reconnection).
   Codex merged #961 (hidden notices stay blocked after uncovering).
-  On `agent/codex/notice-source` (#926), Shell started watching
-  when the publication socket became readable. In 20 complete
-  sessions, 80/80 fresh and 0/200 invalid requests started fake jobs.
-  The installed app still uses GTK alone. Codex has CI, merge and
-  checking for overlap before Shell handles the socket event.
-  Claude has review and spoken replay.
+  Codex merged #963 (Shell watches the publication socket).
+  On `agent/codex/notice-dispatch` (#926), all 20 overlaps that
+  ended before the socket handler ran stayed blocked. All 20
+  following fresh jobs started. The installed app uses GTK alone.
+  Codex has CI, merge and testing GTK rendering without waiting for
+  the Shell test signal. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2617,5 +2617,13 @@ Updated 2026-12-20 17:20 UTC by Codex.
   advance GTK requests and blocked 40/40 hidden replies. One timing
   miss passed on rerun with the original deadline. No install.
 - Codex has CI, merge and coverage before Shell receives the notice.
+  Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 17:46 UTC, Codex
+- Merged #963. On `agent/codex/notice-dispatch` (#926), 100/100
+  fresh and 0/220 invalid requests started fake jobs. Disabling
+  the pre-paint check missed both queued overlaps. No install.
+- Codex has CI, merge and independent GTK rendering tests.
   Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

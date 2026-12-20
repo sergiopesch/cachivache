@@ -1,5 +1,5 @@
 // No Shell or display needed.
-import {createNoticeCommit} from '../shell/notice_commit.mjs';
+import {createNoticeCommit, queueNotice} from '../shell/notice_commit.mjs';
 
 function check(ok, reason) {
     if (!ok)
@@ -45,4 +45,53 @@ commit(2);
 check(records.length === 1 && records[0] === 2, 'missing or reentrant record');
 commit(2);
 check(records.length === 1, 'duplicate record');
-console.log('Final notice checks passed');
+// The first paint with data queued and the normal socket dispatch
+// must share one watch, including a refusal or a failed observation.
+for (const trial of ['dispatch', 'paint', 'refused', 'error', 'teardown']) {
+    let callback, connected = false, ready = false, visible = true, arms = 0, stops = 0;
+    const stage = {
+        connect(name, fn) {
+            check(name === 'before-paint', 'late observation');
+            callback = fn;
+            connected = true;
+            return 1;
+        },
+        disconnect(id) {
+            check(id === 1 && connected, 'invalid disconnect');
+            connected = false;
+        },
+    };
+    const queued = queueNotice(stage, () => {
+        if (ready && trial === 'error')
+            throw new Error('socket lost');
+        return ready;
+    }, () => {
+        arms++;
+        return {eligible: visible, stop() { stops++; }};
+    });
+    callback();
+    check(!arms && connected, 'idle paint armed a watch');
+    ready = true;
+    visible = trial !== 'refused';
+    if (trial !== 'dispatch')
+        callback();
+    visible = true;
+    if (trial === 'teardown')
+        queued.stop();
+    let original;
+    try {
+        original = queued.take();
+    } catch (e) {
+        check(e.message === 'Missing publication watch', 'unexpected queue failure');
+    }
+    check(!connected, 'paint listener leaked');
+    callback(); // a stale paint cannot create a replacement
+    queued.stop();
+    check(arms === (trial === 'error' ? 0 : 1), 'unexpected watch count');
+    check(stops === (trial === 'teardown' ? 1 : 0), 'wrong watch owner');
+    if (trial === 'error' || trial === 'teardown')
+        check(!original, 'lost watch revived');
+    else
+        check(original?.eligible === (trial !== 'refused'), 'first paint decision lost');
+}
+console.log('Final notice and queued publication checks passed');

@@ -609,7 +609,7 @@ def main():
 
         def delivery(number, case):
             nonlocal link, messages
-            hidden = case in ("delayed", "covered")
+            hidden = case in ("delayed", "covered", "queued")
             if hidden or case == "overlap":
                 print("pin", flush=True)
                 step("ok")
@@ -637,7 +637,7 @@ def main():
                 messages = Queue()
                 link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
                 link.start()
-            step("blocked" if case == "covered" else "armed")
+            step("blocked" if case in ("covered", "queued") else "armed")
             cid = kind
             deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None
@@ -745,7 +745,7 @@ def main():
                     assert message == dict(card, type="card", v=1)
                 paint(message)
                 assert accept() == (not hidden) and current()
-                if hidden:
+                if hidden and case != "queued":
                     print("restore", flush=True)
                     step("ok")
                     assert current() and time.monotonic() < deadline
@@ -859,6 +859,8 @@ def main():
                 "fresh",
                 "delayed",
                 "covered",
+                "fresh",
+                "queued",
                 "fresh",
             )
         elif args.reuse:

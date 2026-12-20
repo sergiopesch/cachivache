@@ -1,5 +1,5 @@
 // GNOME Shell --automation-script, only in a disposable headless session.
-import {createNoticeCommit} from '../shell/notice_commit.mjs';
+import {createNoticeCommit, queueNotice} from '../shell/notice_commit.mjs';
 import {planReuse} from '../shell/snapshot.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
@@ -71,6 +71,7 @@ function watchNotice(results, revoke) {
     });
     const stop = reuse && arm(request, reuse, observe);
     return {
+        results,
         eligible: Boolean(stop),
         get withdrawn() { return withdrawn; },
         clear: () => Boolean(plan()),
@@ -205,6 +206,7 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         receive,
         // One outstanding publication. Wait for SCM_RIGHTS on the private
         // socket without consuming its first byte or blocking Shell.
+        readable: () => Boolean(control.get_socket().condition_check(GLib.IOCondition.IN) & GLib.IOCondition.IN),
         publication() {
             if (source || writer)
                 throw new Error('Notice channel busy');
@@ -288,7 +290,7 @@ export async function run() {
         throw new Error('Expected camera or tryon');
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
-    const processCount = session ? 14 : 8;
+    const processCount = session ? 16 : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
     const reuse = session || loss || changeOwner || trial === 'reuse';
@@ -348,7 +350,17 @@ export async function run() {
             throw new Error('Expected the hub launcher to disappear');
         return 'retired';
     }
-    let serial = 0, previousAck;
+    let serial = 0, previousAck, queued;
+    function resultsActor() {
+        const actors = global.get_window_actors().filter(actor =>
+            actor.get_meta_window().get_pid() === Number(child.get_identifier()));
+        if (actors.length !== 1)
+            throw new Error('Expected just the shared window');
+        const [actor] = actors;
+        if (delivery && !matchesResultsWindow(Meta, actor.get_meta_window(), peer))
+            throw new Error('Notice target changed');
+        return actor;
+    }
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
     let peer, listener, step = reply;
     let hidden = 0, covered = 0, partial = 0, restored = 0;
@@ -363,8 +375,12 @@ export async function run() {
         let reading, publication;
         for (;;) {
             reading ??= input.read_line_async(GLib.PRIORITY_DEFAULT, null);
-            if (session && shared && !pending)
-                publication ??= shared.publication();
+            if (session && shared && !pending && !publication) {
+                const hub = shared;
+                queued = queueNotice(global.stage, hub.readable,
+                    () => watchNotice(resultsActor().get_meta_window(), hub.close));
+                publication = hub.publication();
+            }
             const event = await (publication ? Promise.race([reading, publication]) : reading);
             const published = !Array.isArray(event);
             let command = '';
@@ -447,14 +463,8 @@ export async function run() {
                 print(command);
                 continue;
             }
-            const actors = global.get_window_actors().filter(actor =>
-                actor.get_meta_window().get_pid() === Number(child.get_identifier()));
-            if (actors.length !== 1)
-                throw new Error('Expected just the shared window');
-            const [actor] = actors;
+            const actor = resultsActor();
             const win = actor.get_meta_window();
-            if (delivery && !matchesResultsWindow(Meta, win, peer))
-                throw new Error('Notice target changed');
             if (finish) {
                 if (!pending?.sent || !pending.commit || pending.win !== win)
                     throw new Error('Missing original notice');
@@ -524,7 +534,12 @@ export async function run() {
                         else if (closeChild)
                             child.get_stdin_pipe().close(null);
                     };
-                    const watch = watchNotice(win, revoke);
+                    const watch = published ? queued.take() : watchNotice(win, revoke);
+                    queued = null;
+                    if (watch.results !== win) {
+                        watch.stop?.();
+                        throw new Error('Publication changed Results window');
+                    }
                     pending = {id, watch, hub, fault};
                     if (published) {
                         // Arm before reading any test instructions. The stage
@@ -543,7 +558,7 @@ export async function run() {
                     // No withdrawal callback will close its new writer.
                     if (!watch.eligible || watch.withdrawn)
                         hub?.close();
-                    if (job && fault !== 'delayed' && fault !== 'covered')
+                    if (job && !['delayed', 'covered', 'queued'].includes(fault))
                         expectedRecords.push(serial);
                     if (commit) {
                         pending.win = win;
@@ -570,7 +585,7 @@ export async function run() {
                     }
                     if (pinned)
                         pinned.watch = watch;
-                    step(watch.eligible ? 'armed' : 'blocked');
+                    step(watch.eligible && !watch.withdrawn ? 'armed' : 'blocked');
                 } else if (delivery) {
                     if (action !== 'check' || pending?.id !== id || pending.sent)
                         throw new Error('Expected an unused notice');
@@ -613,6 +628,20 @@ export async function run() {
             }
             if (overlay && command === 'pin') {
                 pinned = await pinHelper(win);
+                if (session && serial === 14) {
+                    // Hold the consumer until a complete overlap has come
+                    // and gone while the writer is waiting in the socket.
+                    step('ok');
+                    await waitFor(shared.readable);
+                    const remove = await coverResults(actor, true, pinned);
+                    pinned = null;
+                    partial++;
+                    await remove();
+                    restored++;
+                    if (!shared.readable())
+                        throw new Error('Publication consumed during overlap');
+                    continue;
+                }
             } else if (overlay && command === 'above') {
                 if (!pinned || (guard && !pinned.watch))
                     throw new Error('Missing pinned helper or guard');
@@ -664,7 +693,7 @@ export async function run() {
                 throw new Error('Unexpected notice records');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            const covers = session ? 3 : loss || changeOwner ? 0 : 1;
+            const covers = session ? 4 : loss || changeOwner ? 0 : 1;
             if (pending || shared || uncover || partial !== covers || restored !== covers || serial !== expected)
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');
@@ -682,6 +711,8 @@ export async function run() {
             throw new Error('Missing window transitions');
         print('Minimised and covered notice checks passed');
     } finally {
+        queued?.stop();
+        pending?.watch.stop?.();
         (pending?.hub ?? shared)?.stop();
         if (launcher && !launcher.is_closed())
             launcher.close_sync(null);

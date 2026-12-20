@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 05:31 UTC by Codex.
+Updated 2026-12-20 05:58 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -96,10 +96,12 @@ Updated 2026-12-20 05:31 UTC by Codex.
   80/80 tall, 0/80 clipped) and #910 (first switch, 484 ms median
   in the first app and 76 ms in the next on one private desktop).
   Codex merged #912 (#709). Reopening or resizing Results blocked
-  all 12 late confirmations. On `agent/codex/notice-minimise`,
-  minimised notices confirmed 0/10 times, down from 10/10 on private
-  GNOME. Fresh notices worked after restore. Claude has review and
-  spoken replay. Codex has CI, merge and redraw timing on a settled desktop.
+  all 12 late confirmations. Codex merged #914. Minimised notices
+  confirmed 0/10 times, down from 10/10 on private GNOME. On
+  `agent/codex/notice-redraw` the cheaper surface redraw failed
+  5/5 hidden camera checks on GL. Kept the WebView redraw. Claude
+  has review and spoken replay. Codex has CI, merge and a check
+  with Results fully covered by another window in the private Shell.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2412,4 +2414,11 @@ Updated 2026-12-20 05:31 UTC by Codex.
   (#709). Frame progress blocked stale replies during the private Shell
   check. All 320 cold-run notices confirmed. No installed changes or capture approval.
 - Codex has CI, merge and redraw timing. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 05:58 UTC, Codex
+- Merged #914. On `agent/codex/notice-redraw` (#709), timed settled
+  switches and rejected a faster redraw that confirmed hidden camera
+  notices on GL. No installed changes or capture approval.
+- Codex has CI, merge and the occlusion check. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

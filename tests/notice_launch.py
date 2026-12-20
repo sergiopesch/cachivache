@@ -4,25 +4,25 @@ import asyncio
 import json
 import secrets
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+from unittest.mock import patch
 
-from websockets.asyncio.client import unix_connect
-from websockets.asyncio.server import unix_serve
+from websockets.asyncio.client import connect
 
 from test_firstrun import _frame, _send
 from ws_test_server import socket_dir
 
-from freefall.server import Hub
+from freefall import server
 from freefall.server.stage import LAUNCH_HEADER
 
 
 @asynccontextmanager
-async def notice_session(cfg, mode, stage):
+async def notice_session(cfg, mode, token, *, notice_check_factory):
     """Exercise launched sessions and other clients on the same brain."""
-    hub = Hub(cfg, stage)
 
     @asynccontextmanager
     async def client(headers):
-        async with unix_connect(path, uri="ws://localhost/v1/session", additional_headers=headers) as ws:
+        async with connect(uri, additional_headers=headers, proxy=None) as ws:
             await _send(ws, "session.create", mode=mode, modes=[mode], capabilities=["answers.disclosed"])
             await ws.send(_frame())
             async with asyncio.timeout(5):
@@ -60,7 +60,7 @@ async def notice_session(cfg, mode, stage):
             assert not notice.seen.done()
 
     async def launch():
-        ws, session = await clients.enter_async_context(client({LAUNCH_HEADER: stage.token}))
+        ws, session = await resources.enter_async_context(client({LAUNCH_HEADER: token}))
         assert session.stage is stage and session.stage_view is stage
         assert stage.clients == [session]
         return ws, session
@@ -85,9 +85,19 @@ async def notice_session(cfg, mode, stage):
             ws, publisher = await launch()
             return ws, publisher
 
+    # Leave the launch token in memory and the control socket in a private
+    # directory. Use the real startup path and an OS-assigned loopback port.
     with socket_dir() as tmp:
-        path = tmp + "/ws"
-        async with unix_serve(hub.websocket, path), AsyncExitStack() as clients:
+        control = Path(tmp) / "control.sock"
+        async with AsyncExitStack() as resources:
+            with (
+                patch.object(server, "socket_path", return_value=control),
+                patch.object(server, "read_token", return_value=token),
+            ):
+                brain = server.running_server("127.0.0.1", 0, cfg, notice_check_factory=notice_check_factory)
+                hub, listener = await resources.enter_async_context(brain)
+            stage = hub.stage
+            uri = f"ws://127.0.0.1:{listener.sockets[0].getsockname()[1]}/v1/session"
             ws, publisher = await launch()
-            yield ws, publisher, check_other_clients, reconnect
-    assert not stage.clients
+            yield stage, server.stage_path(control, 0), ws, publisher, check_other_clients, reconnect
+    assert not listener.is_serving() and not stage.clients

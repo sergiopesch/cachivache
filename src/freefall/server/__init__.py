@@ -15,6 +15,7 @@ import secrets
 import struct
 import sys
 import tempfile
+from contextlib import asynccontextmanager, nullcontext
 from pathlib import Path
 
 from websockets.asyncio.server import serve as listen
@@ -23,7 +24,7 @@ from websockets.exceptions import ConnectionClosed, InvalidMessage, InvalidUpgra
 from .dispatch import DryRunOnly
 from ..tools.ahead import AHEAD
 from .session import Session
-from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, StageHub, log, read_token, stage_path
+from .stage import LAUNCH_HEADER, TOKEN_ENV, CaptureRefused, NoticeCheckFactory, StageHub, log, read_token, stage_path
 
 
 def socket_path(port):
@@ -219,18 +220,28 @@ def ws_logger() -> logging.Logger:
     return log
 
 
-async def serve(host, port, cfg):
+@asynccontextmanager
+async def running_server(host, port, cfg, *, notice_check_factory: NoticeCheckFactory | None = None):
+    """Start the brain and its local sockets for the lifetime of this context.
+
+    A supervising launcher can supply a per-publication visibility check.
+    Keep the factory installed even when its channel fails. Returning no
+    check for a notice blocks that job. Ordinary launches use GTK alone.
+    """
     token = None if sys.platform == "win32" else read_token(os.environ.get(TOKEN_ENV))
-    hub = Hub(cfg, StageHub(token))
+    hub = Hub(cfg, StageHub(token, notice_check_factory=notice_check_factory))
     path = socket_path(port)
-    async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()):
+    async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None], logger=ws_logger()) as listener:
         if sys.platform == "win32":
             control = await _start_windows_control(hub, path)
         else:
             control = await asyncio.start_unix_server(hub.control, path)
         async with control:
-            if hub.stage.enabled:
-                async with await hub.stage.serve(stage_path(path, port)):
-                    await asyncio.Future()
-            else:
-                await asyncio.Future()
+            stage = await hub.stage.serve(stage_path(path, port)) if hub.stage.enabled else nullcontext()
+            async with stage:
+                yield hub, listener
+
+
+async def serve(host, port, cfg):
+    async with running_server(host, port, cfg):
+        await asyncio.Future()

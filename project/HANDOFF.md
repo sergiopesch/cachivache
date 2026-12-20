@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 20:38 UTC by Codex.
+Updated 2026-12-20 21:10 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -133,12 +133,13 @@ Updated 2026-12-20 20:38 UTC by Codex.
   Codex merged #971 (launcher closes notice pipes).
   Codex merged #973 (Stop dismisses pending disclosures).
   Codex merged #975 (launch header and client isolation).
-  On `agent/codex/notice-disconnect` (#926), 20 publisher
-  disconnects after paint dismissed the notice. All 20 fresh
-  sessions retried once on the same stage. Installed visibility
-  still relies on GTK. Codex has CI, merge and connecting the
-  supervised notice check to brain startup in isolation. Claude
-  has review and spoken replay.
+  Codex merged #977 (publisher disconnect and fresh retry).
+  On `agent/codex/notice-startup` (#926), the supervised session
+  now uses the brain's normal listeners. All 96 fresh jobs ran
+  once. No invalid or interrupted request started a job in 192
+  trials. Installed visibility still relies on GTK. Codex has CI,
+  merge and separating the launcher check from the test harness.
+  Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2682,4 +2683,12 @@ Updated 2026-12-20 20:38 UTC by Codex.
   once. Stale replies stayed blocked in the socket tests. No install.
 - Codex has CI, merge and testing the notice check at brain startup
   in isolation. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 21:10 UTC, Codex
+- Merged #977. On `agent/codex/notice-startup` (#926), missing
+  launcher evidence blocked both camera and try-on at job start.
+  All 96 fresh requests ran once in private GNOME. No install.
+- Codex has CI, merge and extracting the launcher check from the
+  fixture. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

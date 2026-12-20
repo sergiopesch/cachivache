@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 19:48 UTC by Codex.
+Updated 2026-12-20 20:15 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -131,11 +131,12 @@ Updated 2026-12-20 19:48 UTC by Codex.
   Codex merged #967 (independent GTK rendering).
   Codex merged #969 (job start without a pause after paint).
   Codex merged #971 (launcher closes notice pipes).
-  On `agent/codex/notice-stop` (#926), Stop now dismisses only
-  the interrupted disclosure. All 20 private GNOME retries ran
-  once. Installed visibility still relies on GTK. Codex has CI,
-  merge and testing the stage launch header in the supervised
-  session. Claude has review and spoken replay.
+  Codex merged #973 (Stop dismisses pending disclosures).
+  On `agent/codex/notice-launch` (#926), 28 supervised sessions
+  attached through the launch header. The brain refused all 56
+  requests without a matching header. Installed visibility still
+  relies on GTK. Codex has CI, merge and testing a publisher
+  disconnect after paint. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2662,5 +2663,13 @@ Updated 2026-12-20 19:48 UTC by Codex.
   160 fresh jobs ran and 328 invalid or stopped requests stayed
   blocked. No install.
 - Codex has CI, merge and the supervised launch header test.
+  Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 20:15 UTC, Codex
+- Merged #973. On `agent/codex/notice-launch` (#926), all 28
+  original jobs ran once despite 56 refused requests from other
+  clients. No install.
+- Codex has CI, merge and the publisher disconnect and retry test.
   Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

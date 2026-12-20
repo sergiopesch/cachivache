@@ -61,8 +61,11 @@ request expire to cancel the upload. When Results opens, the desktop
 waits for the window to map and GTK to lay out the view at its current
 size. A reopened window can still have its previous dimensions until
 that point. WebKit checks the whole provider line or camera instructions
-on two consecutive animation frames. The desktop checks the window
-again before confirming.
+on two consecutive animation frames. Before confirming, the desktop
+checks the window again and waits for GTK’s frame clock to advance.
+Keep Results visible until the notice clears. If the frame clock
+stalls for a second, that check expires. Restoring the window
+cannot revive an expired check.
 Reading the heading alone cannot confirm either notice.
 
 This applies to cards received by the desktop renderer. It does not
@@ -365,7 +368,8 @@ monotonic clock. `map_us` ends when the WebView and its native surface
 are mapped. `layout_us` ends on entry to the existing GTK layout
 callback. `after_layout_us` ends when GTK confirms the two WebKit
 visibility samples. `total_us` spans the action through confirmation.
-The fixture adds no frame requests.
+The fixture adds no frame requests. The figures below predate the
+[additional GTK check](#minimising-results) on confirmations.
 
 On private GNOME 48.7 with software rendering at 1366 × 960, we
 ran 20 rounds with the button, partly alongside the offline suite.
@@ -405,7 +409,7 @@ at the wrong height. Eleven WebKit shutdowns logged a closed bus.
 
 #### Interrupted visibility checks
 
-Run `--switch button` and `--switch tray` as above. Each run holds
+Run `--switch button` and `--switch tray` as above. The first three cases hold
 six real WebKit replies from a tall view. Before delivering each
 reply the fixture returns to Status and reopens Results at the same
 size (`reopen`), shrinks Results in place (`resize`), or does both
@@ -428,6 +432,7 @@ and 0/40 short notices per revision.
 
 The table uses the 20 tall `resize` lines per control and revision,
 from switching to the paint reply in ms, median / nearest-rank p95.
+These figures predate the additional GTK frame check below.
 Run the button first with the old package then the fix, and reverse
 that order for the tray. The offline suite ran alongside part of
 this check. The timings show no consistent speedup.
@@ -443,6 +448,61 @@ time after layout by 1.4 ms (button) and 0.6 ms (tray). Total p95
 rose from 85.61 to 94.02 ms and 78.42 to 86.18 ms respectively.
 Each control used one warm-up and 20 pairs of fresh app processes
 on a running Shell, alternating revision order. We kept the shadows.
+
+#### Minimising Results
+
+On GNOME 48.7 Wayland, GTK reported the shared window as mapped
+even when Shell marked it minimised and hid its actor. A tick could
+still be queued. After a matching WebKit disclosure, the desktop now
+requests a redraw on the first GTK tick and checks the window again
+on the next. Ordinary cards do not wait. This checks frame progress.
+It cannot prove physical visibility, detect every brief interruption
+or rule out occlusion by another window.
+
+Use the [private Wayland command](#notice-visibility-on-wayland)
+with GNOME Shell 48 and its performance helper. Replace the lines
+from `gnome-shell` through `wait "$pid"` with the following.
+
+```sh
+  exec gnome-shell --sm-disable --headless --no-x11 --virtual-monitor=1366x960 \
+    --wayland-display=cv-target-test \
+    --automation-script="$PWD/clients/linux/desktop/tests/notice_minimise.mjs"
+```
+
+Look for `Minimised notice checks passed`. Shell minimises only the
+fixture process's window. GTK delivers the held reply once the actor
+is hidden. Shell checks that it stayed hidden for the test and then
+restores it. Only a fresh camera or try-on notice may confirm.
+
+In five private runs per revision (two at normal scale, three with
+`GDK_SCALE=2`), 89f200eb accepted 10/10 delayed confirmations.
+The new check rejected all ten and accepted ten fresh replies after restore.
+To count baseline events, clear the events after each `interrupted`
+line instead of asserting zero.
+
+A 250 ms limit missed the first visible notice in four cold starts.
+A one-second limit still missed two in eight sessions. The first GTK frame can
+stall during Shell startup. We now wait for a layout after that frame
+before starting WebKit checks on a new surface. With the one-second
+limit on the subsequent frame check, the default fixture confirmed
+320/320 visible notices over eight fresh sessions. Two first opens
+took over a second from delivery to confirmation.
+
+For comparison, run `--switch button` and `--switch tray` as above.
+The `resize` times now include the wait for GTK on visible notices.
+Each row covers 20 tall notices per revision, median / nearest-rank
+p95 in ms, software rendering at 1366 × 960. These runs overlapped
+other offline tests. Both controls took longer to confirm.
+
+| Control | 89f200eb | With frame check |
+| --- | --- | --- |
+| Results button | 87.53 / 260.01 | 117.20 / 346.13 |
+| Tray action | 62.32 / 96.45 | 103.76 / 179.59 |
+
+Two more cases in each `--switch` run leave Results (`leave`) or
+replace the notice (`replace`) after WebKit replies but before GTK
+confirms. Only the fresh token should succeed. Omit these cases
+when running the fixture against 89f200eb.
 
 ### Status window check
 

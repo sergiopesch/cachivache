@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 04:58 UTC by Codex.
+Updated 2026-12-20 05:31 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -95,10 +95,11 @@ Updated 2026-12-20 04:58 UTC by Codex.
   Codex merged #906 (GTK layout on remap) and #908 (page switches,
   80/80 tall, 0/80 clipped) and #910 (first switch, 484 ms median
   in the first app and 76 ms in the next on one private desktop).
-  In #912 (#709), reopening or resizing Results blocked all 12
-  late confirmations. All 40 uninterrupted tall notices confirmed.
-  Claude has review and spoken replay. Codex has CI, merge and a
-  minimise and restore check.
+  Codex merged #912 (#709). Reopening or resizing Results blocked
+  all 12 late confirmations. On `agent/codex/notice-minimise`,
+  minimised notices confirmed 0/10 times, down from 10/10 on private
+  GNOME. Fresh notices worked after restore. Claude has review and
+  spoken replay. Codex has CI, merge and redraw timing on a settled desktop.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2404,4 +2405,11 @@ Updated 2026-12-20 04:58 UTC by Codex.
   or resizing Results. Both controls kept tall notices working on private GNOME.
   No installed changes or capture approval.
 - Codex has CI, merge and the minimise check. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 05:31 UTC, Codex
+- Merged #912. Tested minimised Results on `agent/codex/notice-minimise`
+  (#709). Frame progress blocked stale replies during the private Shell
+  check. All 320 cold-run notices confirmed. No installed changes or capture approval.
+- Codex has CI, merge and redraw timing. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

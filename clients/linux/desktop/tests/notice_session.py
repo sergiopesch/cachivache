@@ -37,7 +37,7 @@ async def wait_for_completion(ws, previous, *, stopped):
 
 @asynccontextmanager
 async def session_trials(hub, kind, launcher):
-    """Keep a WebSocket session and its real stage across successive requests."""
+    """Keep the same stage even when the publishing WebSocket changes."""
     cfg = Config(provider="fake:demo", decider="local", answers="fake:router")
     # Dry-run refuses even synthetic try-on. Guide permits the fake
     # provider while still prohibiting desktop input.
@@ -67,13 +67,17 @@ async def session_trials(hub, kind, launcher):
         patch.object(tryon, "parser", return_value=wardrobe.tt.tops),
         patch.object(tryon, "wear", dress),
     ):
-        async with notice_session(cfg, mode, hub) as (ws, session, check_other_clients):
+        async with notice_session(cfg, mode, hub) as (ws, session, check_other_clients, reconnect):
             if kind == "tryon":
                 hub.photos = [wardrobe.front()]
                 hub.products = [wardrobe.JACKET]
-            label = session.label
 
             async def trial(number, deadline_us, fault):
+                nonlocal ws, session
+                original = session
+                label = original.label
+                job_label = "Camera" if kind == "camera" else "Trying on"
+                ready = asyncio.Event()
                 starts.clear()
                 provider.got = None
                 painted = False
@@ -81,18 +85,21 @@ async def session_trials(hub, kind, launcher):
                 async def hold_job(value):
                     nonlocal painted
                     await label(value)
-                    if value == ("Camera" if kind == "camera" else "Trying on"):
+                    if value == job_label:
                         assert not painted and not starts
                         painted = True
                         await launcher.resume(number)
                         launcher.matched = await asyncio.to_thread(launcher.matches)
-                        if fault == "stop":
+                        if fault in ("stop", "publisher"):
                             # Hold the publisher after shown with a live, queued
-                            # record. Only the real Escape handler can release it.
+                            # record until Escape or WebSocket teardown cancels it.
                             pipe = select.poll()
                             pipe.register(launcher.reader, select.POLLIN)
                             launcher.events = pipe.poll(0)
-                            await _send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                            if fault == "publisher":
+                                ready.set()
+                            else:
+                                await _send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
                             await asyncio.Future()
                         if fault == "retire":
                             assert launcher.matched
@@ -123,12 +130,16 @@ async def session_trials(hub, kind, launcher):
                             launcher.matched = await asyncio.to_thread(launcher.matches)
                             assert not launcher.matched
                         print("retired", number, flush=True)
-                    await wait_for_completion(ws, previous, stopped=fault == "stop")
+                    if fault == "publisher":
+                        await ready.wait()
+                        ws, session = await reconnect()
+                    else:
+                        await wait_for_completion(ws, previous, stopped=fault == "stop")
                 finally:
                     if not direct:
-                        session.label = label
+                        original.label = label
                 assert direct or painted
-                assert launcher.checked == (fault != "stop")
+                assert launcher.checked == (fault not in ("stop", "publisher"))
                 assert launcher.reader.closed
                 fd = launcher.fd
                 if fault in ("delayed", "covered", "queued"):

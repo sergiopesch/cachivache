@@ -3,7 +3,7 @@
 import asyncio
 import json
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from websockets.asyncio.client import unix_connect
 from websockets.asyncio.server import unix_serve
@@ -17,7 +17,7 @@ from freefall.server.stage import LAUNCH_HEADER
 
 @asynccontextmanager
 async def notice_session(cfg, mode, stage):
-    """Keep one launched session and probe other clients on the same brain."""
+    """Exercise launched sessions and other clients on the same brain."""
     hub = Hub(cfg, stage)
 
     @asynccontextmanager
@@ -59,10 +59,35 @@ async def notice_session(cfg, mode, stage):
             assert pending.owner is publisher and pending.notice is notice
             assert not notice.seen.done()
 
+    async def launch():
+        ws, session = await clients.enter_async_context(client({LAUNCH_HEADER: stage.token}))
+        assert session.stage is stage and session.stage_view is stage
+        assert stage.clients == [session]
+        return ws, session
+
+    async def reconnect():
+        nonlocal ws, publisher
+        job = publisher.job
+        assert job is not None and not job.done()
+        async with asyncio.timeout(5):
+            # Drain repeated task updates while closing. Otherwise flow control
+            # can leave the closing handshake behind a full receive queue.
+            async with asyncio.TaskGroup() as closing:
+                closing.create_task(ws.close())
+                async for frame in ws:
+                    assert json.loads(frame)["type"] not in ("computer.commands", "error", "say")
+            # The close handshake can finish before Hub.websocket tears down
+            # the publisher. Observe the task without cancelling it ourselves.
+            await asyncio.wait({job})
+            if not job.cancelled():
+                job.result()
+            assert publisher not in hub.sessions and not stage.clients
+            ws, publisher = await launch()
+            return ws, publisher
+
     with socket_dir() as tmp:
         path = tmp + "/ws"
-        async with unix_serve(hub.websocket, path), client({LAUNCH_HEADER: stage.token}) as (ws, publisher):
-            assert publisher.stage is stage and publisher.stage_view is stage
-            assert stage.clients == [publisher]
-            yield ws, publisher, check_other_clients
+        async with unix_serve(hub.websocket, path), AsyncExitStack() as clients:
+            ws, publisher = await launch()
+            yield ws, publisher, check_other_clients, reconnect
     assert not stage.clients

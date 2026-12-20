@@ -299,7 +299,7 @@ export async function run() {
     const trial = GLib.getenv('NOTICE_JOB');
     const session = trial === 'session';
     const direct = session && GLib.getenv('NOTICE_DIRECT') === '1';
-    const processCount = session ? (direct ? 16 : 18) : 8;
+    const processCount = session ? (direct ? 16 : 20) : 8;
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
     const reuse = session || loss || changeOwner || trial === 'reuse';

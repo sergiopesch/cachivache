@@ -233,42 +233,53 @@ def main():
             dismiss(kind)
         trials.reverse()
 
-    if args.switch:
-        # Let WebKit check a tall notice, then deliver its real reply
-        # after a trip through Status and a remap at a clipped height.
-        for kind, data in trials:
-            window.set_default_size(480, 680)
-            wait_for(lambda: window.get_height() > 500)
-            if kind == "camera":
-                # Also cover an update sent to an already open view.
-                stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
-                wait_for(lambda kind=kind: kind in stage.state.results)
-                select_results(True)
-                wait_for(lambda kind=kind: kind not in stage.state.arrived)
-            delay_reply = True
-            stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="interrupted")))
-            if kind == "tryon":
-                wait_for(lambda kind=kind: kind in stage.state.results)
-                # Leaving before layout starts no samples. A subsequent
-                # visit must still be able to show this same notice.
-                select_results(True)
-                select_results(False)
-                select_results(True)
-            wait_for(lambda: delayed)
-            delay_reply = False
-            assert stage.view.get_height() > 500 and not events
+    def delayed_check(kind, data, change):
+        # Hold a real WebKit reply from the tall view until after a
+        # round trip through Status, a resize in place, or both.
+        nonlocal delay_reply
+        window.set_default_size(480, 680)
+        wait_for(lambda: window.get_height() > 500)
+        if kind == "camera":
+            # Also cover an update sent to an already open view.
+            stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+            wait_for(lambda: kind in stage.state.results)
+            select_results(True)
+            wait_for(lambda: kind not in stage.state.arrived)
+        delay_reply = True
+        stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="interrupted")))
+        if kind == "tryon":
+            wait_for(lambda: kind in stage.state.results)
+            # Leaving before layout starts no samples. A subsequent
+            # visit must still be able to show this same notice.
+            select_results(True)
             select_results(False)
+            select_results(True)
+        wait_for(lambda: delayed)
+        delay_reply = False
+        assert stage.view.get_height() > 500 and not events
+        if change != "resize":
+            select_results(False)
+        if change != "reopen":
             window.set_default_size(480, 235)
             wait_for(lambda: 0 < window.get_height() < 350)
+        if change != "resize":
             select_results(True)
+        if change != "reopen":
             wait_for(lambda: 0 < stage.view.get_height() < 300)
-            [reply] = delayed
-            delayed.clear()
-            stage._from_page(*reply)
-            print("interrupted", kind, len(events), flush=True)
-            assert kind not in stage.state.arrived and not events
-            select_results(False)
-            dismiss(kind)
+        else:
+            wait_for(lambda: stage._mapping is None and stage.view.get_height() > 500)
+        [reply] = delayed
+        delayed.clear()
+        stage._from_page(*reply)
+        print("interrupted", change, kind, len(events), flush=True)
+        assert kind not in stage.state.arrived and not events
+        select_results(False)
+        dismiss(kind)
+
+    if args.switch:
+        for change in ("reopen", "resize", "both"):
+            for kind, data in trials:
+                delayed_check(kind, data, change)
 
     # Withdraw a hidden notice before remapping with a clipped replacement.
     stage.show(dict(notice, id="tryon", kind="tryon", title="Jacket", data=dict(provider, ack="hidden")))

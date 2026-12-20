@@ -173,16 +173,19 @@ class StageWindow:
         # Unmap, Stop or a replacement can retire the notice while we wait.
         seq = self.state.pending_notice
         if seq is not None and self._mapped():
-            self._sampling_notice = seq
+            self._sampling_notice = self._notice_geometry()
             script = f"window.cachivacheStage?.startNoticePaint({seq})"
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
+
+    def _notice_geometry(self):
+        return self.state.paint_seq, self.view.get_width(), self.view.get_height()
 
     def _unmapped(self, _view):
         self._forget_mapping()
         # A reply from this view can arrive after Results reopens at a
         # different size. Notices still waiting for layout can start then.
         if self._sampling_notice is not None:
-            self.state.interrupt_notice(self._sampling_notice)
+            self.state.interrupt_notice(self._sampling_notice[0])
             self._sampling_notice = None
 
     def _forget_mapping(self):
@@ -223,7 +226,7 @@ class StageWindow:
                 )
                 wait = notice and (self._mapping is not None or not self._mapped())
                 if notice and not wait:
-                    self._sampling_notice = msg["paint_seq"]
+                    self._sampling_notice = self._notice_geometry()
                 script = receive_script(msg, wait_for_map=wait)
                 self.view.evaluate_javascript(script, -1, None, None, None, None, None)
             elif what in ("present", "hide", "results"):
@@ -258,7 +261,9 @@ class StageWindow:
                     f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{timing}{suffix}", file=sys.stderr
                 )
             elif what == "disclosed" and self.on_shown is not None:
-                if self._mapped():
+                # The window can also shrink without unmapping while
+                # the reply is in transit. A stale check cannot confirm.
+                if self._mapped() and (self.on_results is None or self._sampling_notice == self._notice_geometry()):
                     self.on_shown(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)

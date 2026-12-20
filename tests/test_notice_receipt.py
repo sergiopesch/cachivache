@@ -6,14 +6,14 @@ import os
 import socket
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop"))
 
-from shell.notice_receipt import NoticeReceipt, job_reader  # noqa: E402
+from shell.notice_receipt import NoticeReceipt, NoticeRequest, job_reader  # noqa: E402
 
 
 @pytest.fixture
@@ -176,17 +176,45 @@ def test_out_of_order_jobs_consume_only_their_own_pipe(withdraw, reverse):
     _with_stage(run, require_notice_check=True)
 
 
-@pytest.mark.parametrize("kind", ["camera", "tryon"])
-@pytest.mark.parametrize("case", ["fresh", "covered", "owner", "stale", "expired", "missing", "error"])
-def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, kind, case):
+def run_notice_session(monkeypatch, kind, reserve, respond, starts):
     from functools import partial
-    from unittest.mock import Mock
 
     import test_studio_session
     import test_tryon_session
     from freefall.server import stage
     from freefall.server.session import Session
     from freefall.studio import shoot
+
+    opened = []
+    label = Session.label
+
+    async def after_paint(self, value):
+        if value == ("Camera" if kind == "camera" else "Trying on"):
+            respond()
+        await label(self, value)
+
+    async def photos(show, *, armed=False, **kwargs):
+        opened.append(armed)
+        return shoot.Session(ended="stopped")
+
+    monkeypatch.setattr(Session, "label", after_paint)
+    monkeypatch.setattr(stage, "StageHub", partial(stage.StageHub, notice_check_factory=reserve))
+    if kind == "camera":
+        events, lines = test_studio_session._run(monkeypatch, photos)
+        cards = [line for line in lines if line["type"] == "card"]
+        assert opened == ([False] if starts else [])
+    else:
+        events, cards, using = test_tryon_session._run(monkeypatch, "try it on")
+        assert (using.got is not None) is starts
+    assert events[-1]["data"]["state"] == "done"
+    return cards[0]
+
+
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("case", ["fresh", "covered", "owner", "stale", "expired", "missing", "error"])
+def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, kind, case):
+    from unittest.mock import Mock
+
     from test_notice_owner import owner_change, watch_shell
 
     bus = Mock()
@@ -199,7 +227,6 @@ def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, 
     reader, writer = channel
     reserved = []
     painted = []
-    opened = []
 
     def reserve(card_id, card_kind, ack):
         reserved.append((card_id, card_kind, ack))
@@ -210,36 +237,19 @@ def test_session_spends_the_publication_check_after_paint(monkeypatch, channel, 
         deadline = time.monotonic() + (-1 if case == "expired" else 5)
         return NoticeReceipt(reader, 1, deadline, lambda: True, shell.live, job=True).take
 
-    label = Session.label
+    def respond():
+        # The real socket has confirmed. Revoke before the job can run.
+        painted.append(list(reserved))
+        writer.write(b"job 2\n" if case == "stale" else b"job 1\n")
+        if case == "covered":
+            writer.close()
+        if case == "owner":
+            owner_change(bus, "org.gnome.Shell")
 
-    async def after_paint(self, value):
-        if value == ("Camera" if kind == "camera" else "Trying on"):
-            # The real socket has confirmed. Revoke before the job can run.
-            painted.append(list(reserved))
-            writer.write(b"job 2\n" if case == "stale" else b"job 1\n")
-            if case == "covered":
-                writer.close()
-            if case == "owner":
-                owner_change(bus, "org.gnome.Shell")
-        await label(self, value)
-
-    async def photos(show, *, armed=False, **kwargs):
-        opened.append(armed)
-        return shoot.Session(ended="stopped")
-
-    monkeypatch.setattr(Session, "label", after_paint)
-    monkeypatch.setattr(stage, "StageHub", partial(stage.StageHub, notice_check_factory=reserve))
     with watch_shell(bus, lookup) as shell:
-        if kind == "camera":
-            events, lines = test_studio_session._run(monkeypatch, photos)
-            cards = [line for line in lines if line["type"] == "card"]
-            assert opened == ([False] if case == "fresh" else [])
-        else:
-            events, cards, using = test_tryon_session._run(monkeypatch, "try it on")
-            assert (using.got is not None) is (case == "fresh")
-    assert reserved == [(cards[0]["id"], kind, cards[0]["data"]["ack"])]
+        card = run_notice_session(monkeypatch, kind, reserve, respond, case == "fresh")
+    assert reserved == [(card["id"], kind, card["data"]["ack"])]
     assert painted == [reserved]
-    assert events[-1]["data"]["state"] == "done"
 
 
 def test_failed_reservation_cannot_be_overridden_or_repeated():
@@ -261,3 +271,81 @@ def test_failed_reservation_cannot_be_overridden_or_repeated():
         reserve.assert_called_once_with("c_1", "camera", "a")
 
     asyncio.run(run())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+@pytest.mark.parametrize("kind", ["camera", "tryon"])
+@pytest.mark.parametrize("case", ["fresh", "withdrawn", "wrong_ack", "disconnect"])
+def test_session_transfers_the_actual_notice_identity_and_writer(monkeypatch, kind, case):
+    control, launcher = socket.socketpair()
+    received = []
+
+    def respond():
+        if case == "disconnect":
+            return
+        # Read like Shell, one byte with the fd, then the publication identity.
+        writer = stack.enter_context(receive_writer(launcher))
+        packet = launcher.recv(256)
+        received.append(json.loads(packet))
+        ack = received[-1][2] if case != "wrong_ack" else "stale"
+        writer.write(f"job {ack}\n".encode())
+        if case == "withdrawn":
+            writer.close()
+
+    request = NoticeRequest(control, os.getpid(), time.monotonic() + 5, lambda: True, lambda: True)
+    with control, launcher, closing(request), ExitStack() as stack:
+        control.setblocking(False)
+        launcher.setblocking(False)
+        if case == "disconnect":
+            launcher.close()
+        card = run_notice_session(monkeypatch, kind, request.reserve, respond, case == "fresh")
+        assert request.reserve("other", kind, "new") is None
+    if case == "disconnect":
+        assert request.reader is None
+    else:
+        assert received == [[card["id"], kind, card["data"]["ack"]]]
+        assert request.reader.closed
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+@pytest.mark.parametrize("fault", ["blocking", "unbound", "late", "partial"])
+def test_notice_request_refuses_unsafe_transfer(monkeypatch, fault):
+    control, launcher = socket.socketpair()
+    deadline = time.monotonic() + (-1 if fault == "late" else 5)
+    request = NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: fault != "unbound")
+    with control, launcher, closing(request):
+        control.setblocking(fault == "blocking")
+        launcher.setblocking(False)
+        if fault == "partial":
+            monkeypatch.setattr(socket, "send_fds", lambda *_: 1)
+            with pytest.raises(OSError):
+                request.reserve("c_1", "camera", "a")
+            assert control.fileno() == -1
+        else:
+            assert request.reserve("c_1", "camera", "a") is None
+            with pytest.raises(BlockingIOError):
+                launcher.recv(1)
+        assert request.reader is None
+        assert request.reserve("c_1", "camera", "a") is None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+def test_cancelled_request_closes_reader_before_next_publication():
+    control, launcher = socket.socketpair()
+    with control, launcher:
+        control.setblocking(False)
+        launcher.setblocking(False)
+        deadline = time.monotonic() + 5
+        with closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True)) as request:
+            check = request.reserve("c_1", "camera", "first")
+        with receive_writer(launcher) as writer:
+            assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first"]
+            with pytest.raises(BrokenPipeError):
+                writer.write(b"job first\n")
+            assert not check()
+        with closing(NoticeRequest(control, os.getpid(), deadline, lambda: True, lambda: True)) as fresh:
+            take = fresh.reserve("c_1", "camera", "next")
+            with receive_writer(launcher) as writer:
+                assert json.loads(launcher.recv(256)) == ["c_1", "camera", "next"]
+                writer.write(b"job next\n")
+                assert not check() and take() and not take()

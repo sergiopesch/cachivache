@@ -3,11 +3,12 @@
 import asyncio
 import json
 import os
+import secrets
 import select
 import socket
 import sys
 import tempfile
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -15,7 +16,7 @@ from gi.repository import Gio, GLib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
 from shell.notice_owner import watch_shell  # noqa: E402
-from shell.notice_receipt import NoticeReceipt, job_reader, verify_peer  # noqa: E402
+from shell.notice_receipt import NoticeRequest, verify_peer  # noqa: E402
 
 
 ALIAS = "org.example.CachivacheTest.Shell"
@@ -49,10 +50,18 @@ class Launcher:
         self.shell = shell
         self.parent = os.getppid()
         self.pid = shell.pid if shell else self.parent
-        self.pending = {}
+        self.request = None
 
     def notice_check(self, card_id, kind, ack):
-        return self.pending.pop((card_id, kind, ack), None)
+        take = self.request.reserve(card_id, kind, ack)
+        if take is None:
+            return None
+
+        def check():
+            self.checked = True
+            return take()
+
+        return check
 
     def matches(self):
         try:
@@ -66,34 +75,26 @@ class Launcher:
         return os.getppid() == self.parent and (self.shell is None or self.shell.live())
 
 
-async def update(hub, owner, reader, launcher, headers, card, number, deadline, fault):
-    cid, ack = card["id"], str(number)
+async def update(hub, owner, request, launcher, headers, card, number, deadline, fault):
+    cid, ack = card["id"], secrets.token_hex(8)
     card = dict(card, data=dict(card["data"], ack=ack))
-    socket_ok = False
-    matched = False
-    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, launcher.bound, job=True)
-
-    def check():
-        nonlocal socket_ok
-        socket_ok = True
-        return receipt.take()
-
-    # Reserve the private reader before the real publication hook runs.
-    key = (cid, card["kind"], ack)
-    launcher.pending[key] = check
+    launcher.request = request
     seen = hub.expect_shown(cid, ack)
     try:
         delivered = await hub.publish(card, owner=owner)
-        assert key not in launcher.pending
     finally:
-        launcher.pending.pop(key, None)
+        launcher.request = None
+    reader = request.reader
+    if reader is None:
+        raise RuntimeError("Missing publication writer")
+    print("writer", number, flush=True)
     if delivered != 1 or not await seen:
         raise RuntimeError("Expected one confirmed update")
     print("seen", number, flush=True)
     # A scheduling barrier only. No header can substitute for the job pipe.
     if await asyncio.to_thread(read_header, headers) != b"resume\n":
         raise RuntimeError("Expected a resume header")
-    matched = await asyncio.to_thread(launcher.matches)
+    matched = launcher.matched = await asyncio.to_thread(launcher.matches)
     if fault == "cancel":
         await hub.clear()
     elif fault == "replace":
@@ -115,8 +116,7 @@ async def update(hub, owner, reader, launcher, headers, card, number, deadline, 
         assert owner_now == launcher.name
     started = await hub.take_shown(cid, seen, deadline)
     assert not await hub.take_shown(cid, seen, deadline)
-    if socket_ok:
-        assert not receipt.take()
+    socket_ok = launcher.checked
     # Leave retired jobs unread. Closing this reader discards their bytes.
     if fault in ("cancel", "replace"):
         assert not socket_ok and events == [(reader.fileno(), select.POLLIN)]
@@ -157,16 +157,18 @@ async def run(bus, headers, shell=None):
                 while True:
                     if shell and not await asyncio.to_thread(launcher.matches):
                         raise PermissionError("Shell changed before notice")
-                    with job_reader(control, launcher.pid) as reader:
-                        print("writer", number, flush=True)
-                        if stage is None:
-                            while not hub.stages:
-                                await asyncio.sleep(0.001)
-                            (stage,) = hub.stages
-                        assert stage in hub.stages
-                        await update(
-                            hub, owner, reader, launcher, headers, card, number, deadline_us / 1_000_000, fault
-                        )
+                    if stage is None:
+                        while not hub.stages:
+                            await asyncio.sleep(0.001)
+                        (stage,) = hub.stages
+                    assert stage in hub.stages
+                    launcher.matched = launcher.checked = False
+                    deadline = deadline_us / 1_000_000
+                    with closing(
+                        NoticeRequest(control, launcher.pid, deadline, lambda: launcher.matched, launcher.bound)
+                    ) as request:
+                        await update(hub, owner, request, launcher, headers, card, number, deadline, fault)
+                    assert request.reader.closed
                     if not reuse:
                         return
                     header = await asyncio.to_thread(read_header, headers)

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 14:48 UTC by Codex.
+Updated 2026-12-20 15:20 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -121,13 +121,14 @@ Updated 2026-12-20 14:48 UTC by Codex.
   new answer) and #945 (per-notice checks at job start).
   Codex merged #947 (one pipe per notice) and #949 (supervised
   hub checks Shell identity). Codex merged #951 (watch for
-  ownership changes between checks). On `agent/codex/notice-publish`
-  (#926), the brain reserves a local check before publishing the
-  notice. Both offline session paths started on fresh evidence and
-  refused six failures each after paint. The installed app still
-  lacks overlap protection. Codex has CI, merge and connecting the
-  supervised Shell channel to brain-generated notices. Claude has
-  review and spoken replay.
+  ownership changes between checks) and #953 (reserve a local
+  check before publishing). On `agent/codex/notice-transport`
+  (#926), the hub sends the notice identity with its pipe writer.
+  Shell rejected both mismatched paints. In 20/20 overlap trials
+  the interrupted job stayed off and the next fresh job started.
+  The installed app still lacks overlap protection. Codex has CI,
+  merge and a full session under the supervised Shell launcher.
+  Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2573,5 +2574,14 @@ Updated 2026-12-20 14:48 UTC by Codex.
   jobs started only on fresh evidence. Separate GNOME trials allowed
   80/80 fresh starts and blocked all 240 invalid attempts. No install.
 - Codex has CI, merge and the supervised channel for session notices.
+  Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 15:20 UTC, Codex
+- Merged #953. On `agent/codex/notice-transport` (#926), both
+  session paths sent their own notice identities. Separate GNOME
+  trials allowed 104/104 fresh starts and blocked 312/312 invalid
+  attempts. No install.
+- Codex has CI, merge and a full supervised session with fake jobs.
   Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -17,13 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested [checks bound at publication](../../clients/linux/desktop/README.md#binding-a-check-at-publication)
-on `agent/codex/notice-publish` (#926, #709). After a socket paint
-reply, both offline session paths started with fresh evidence and
-refused six failure cases each. Next connect the supervised Shell
-channel to those sessions so the launcher can issue a pipe for a
-new brain-generated notice. Require a new binding and a new notice
+Codex tested [publication identities on the private job channel](../../clients/linux/desktop/README.md#transferring-the-publication-identity)
+on `agent/codex/notice-transport` (#926, #709). The session paths
+sent their actual IDs and acknowledgements alongside the pipe
+writer. In separate GNOME trials Shell checked the identity against
+GTK paint. Next run the whole session with the supervised launcher
+and fake jobs together. Require a new binding and a new notice
 after loss. The installed app still uses GTK alone.
+
+Codex tested [checks bound at publication](../../clients/linux/desktop/README.md#binding-a-check-at-publication)
+in #953 (#926, #709). After a socket paint reply, both offline session
+paths started with fresh evidence and refused six failures each.
 
 Codex tested [ownership changes between checks](../../clients/linux/desktop/README.md#ownership-changes-between-checks)
 in #951 (#926, #709). A change delivered after the hub verified

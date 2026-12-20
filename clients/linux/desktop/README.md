@@ -1058,9 +1058,9 @@ For the separate process trials above, the local launcher gives
 `StageHub` a `notice_check_factory`. When a publication matches a
 pending paint waiter, the hub calls the factory with the card ID,
 kind and acknowledgement ID before the first socket write. The
-factory takes the matching check from a local table. No card
-contents or descriptors travel through this hook. No stage message
-can supply or override the check.
+factory creates a [private job pipe](#transferring-the-publication-identity)
+on demand. It receives no card contents. No stage message can
+supply or override the check.
 
 Reservation must be synchronous and nonblocking. The launcher owns
 the pipe and closes it even on cancellation. The hub still sends
@@ -1088,6 +1088,47 @@ failure, both jobs started on a missing check and on an exception.
 These sessions simulate the bus. The separate GNOME runs use a real
 private bus and synthetic jobs. The installed brain does not yet
 supply a factory. It still relies on GTK alone (#926).
+
+#### Transferring the publication identity
+
+In the separate process trials, GTK connects to the stage before
+Shell waits for the first writer. The hub generates a fresh random
+acknowledgement for each publication, as the brain does. The test
+sequence number controls timing only.
+
+1. Scope a [`NoticeRequest`](shell/notice_receipt.py) to one job with
+   `contextlib.closing`. Its `reserve` method checks the deadline,
+   binding and nonblocking socket, then verifies the peer credentials.
+2. The hub sends one `SCM_RIGHTS` writer with a zero byte followed by
+   a compact JSON line containing only the card ID, kind and
+   acknowledgement. A short write closes the connection so a partial
+   line cannot mix with the next request. Shell consumes the first
+   byte with `receive_fd` and reads the identity before another transfer.
+3. In this fixture the card ID equals its kind. Shell compares both
+   and the acknowledgement reported after GTK paint with the identity
+   from the hub. Only a match can produce a `job <ack>` record. The
+   hub still requires the original writer to be live at job start.
+   Cancellation closes the reader even if the job never runs.
+
+Run the session and transport checks on Linux.
+
+```sh
+.venv/bin/python -m pytest tests/test_notice_receipt.py \
+  -k 'session_transfers or notice_request or cancelled_request'
+```
+
+Both real session paths passed their generated identities to a
+simulated launcher. Only fresh replies started the fake camera or
+provider. A withdrawn writer, a wrong reply and a disconnected
+launcher blocked both jobs. In separate private GNOME controls,
+changing one character in the painted acknowledgement made Shell
+reject both notices before writing a job record.
+
+**Offline only.** The fixture serialises transfers on one connection.
+The sessions and the supervised GNOME trials exercise the same
+transport separately. Running a full session under the supervisor,
+renewing the binding after loss and installed checks remain open
+(#926). No extension was installed or enabled.
 
 #### Out-of-order notice replies
 

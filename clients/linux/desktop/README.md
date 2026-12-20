@@ -795,6 +795,45 @@ Loss after the bus answers and cover after the last pipe poll can
 still race confirmation. This test grants no camera or upload
 permission. Live protection remains open (#926).
 
+#### Withdrawing after GTK accepts the reply
+
+Add `NOTICE_COMMIT=1` to each [notice delivery run](#withdrawing-a-reply-already-in-the-pipe)
+with `NOTICE_RETURN=camera` or `NOTICE_RETURN=tryon`. Run only in
+the private Shell. Look for `Notice delivery checks passed`.
+
+Here a `delivery` line ending in one means that **all** GTK checks,
+including the pipe poll, already passed. The fixture pauses before
+the simulated confirmation. In the overlap case Shell moves an opaque
+window over the notice and paints it while Results keeps focus. GTK
+still considers the original notice current. The fixture fails if
+the deadline could account for the refusal.
+
+A `final` line reports what Shell actually recorded. The
+[one-use check](shell/notice_commit.mjs) runs on the compositor
+thread. It checks the original window, plan and absolute deadline
+and records the number in memory in the same turn. The return
+signal only reports the test outcome. No card contents leave GTK.
+
+On headless GNOME 48.7 at 1366 × 960 we ran each notice twice at
+scale 1 and three times at scale 2 per software renderer (Cairo and GL).
+
+| After GTK accepted | Recorded by Shell |
+| --- | --- |
+| Still clear and on time | 20/20 |
+| Past the original deadline | 0/20 |
+| Covered while Results kept focus | 0/20 |
+| Replay of any of these requests | 0/60 |
+
+Removing the plan check let both covered notices through. Removing
+the deadline check let both late notices through.
+
+This experiment ends at that local record. Forwarding a positive
+result to the brain would introduce another delay. The installed
+desktop still sends `shown` directly through `StageLink`. A live
+design must bind the decision to the same card update and launch,
+preserve the brain's deadline and handle cancellation in transit.
+Keep always-on-top windows clear of notices (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

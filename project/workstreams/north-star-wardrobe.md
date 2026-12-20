@@ -17,11 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [withdrawal after GTK accepted](../../clients/linux/desktop/README.md#withdrawing-after-gtk-accepts-the-reply)
+on `agent/codex/notice-commit` (#926, #709). Shell recorded 20/20
+fresh notices, 0/20 covered and 0/20 late. Next exercise the stage
+socket with a synthetic brain. Bind the decision to the exact live
+card update and test cancellation during delivery before live use.
+
 Codex tested [private notice pipes](../../clients/linux/desktop/README.md#checking-the-notice-launcher)
-on `agent/codex/notice-peer` (#926, #709). Rechecking the launcher
+in #931 (#926, #709). Rechecking the launcher
 on the bus blocked 20/20 replies when GTK had yet to process peer
-loss. All 20 replacements worked once. Next test withdrawal between
-the last poll and confirmation. Keep live requests separate.
+loss. All 20 replacements worked once.
 
 Codex tested [withdrawal during delivery](../../clients/linux/desktop/README.md#withdrawing-a-reply-already-in-the-pipe)
 in #929 (#926, #709). The private fixture

@@ -1,4 +1,5 @@
 // GNOME Shell --automation-script, only in a disposable headless session.
+import {createNoticeCommit} from '../shell/notice_commit.mjs';
 import {planReuse} from '../shell/snapshot.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
@@ -161,11 +162,17 @@ export async function run() {
     const delivery = GLib.getenv('NOTICE_RETURN');
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
+    const commit = GLib.getenv('NOTICE_COMMIT') === '1';
+    if (commit && !delivery)
+        throw new Error('NOTICE_COMMIT requires NOTICE_RETURN');
     const overlay = above || guard || delivery;
     if ([focus, above, guard, delivery].filter(Boolean).length > 1)
         throw new Error('Choose only one notice fixture');
     const mode = focus ? '--focus' : guard ? '--guard' : above ? '--above' : '--minimise';
     const args = delivery ? ['--delivery', delivery] : [mode];
+    if (commit)
+        args.push('--commit');
+    const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
@@ -209,9 +216,12 @@ export async function run() {
                 step('ok');
                 continue;
             }
-            const probe = (guard || delivery) && /^(watch|check|drop|stale) ([1-9][0-9]*)$/.exec(command);
+            const probe = (guard || delivery) &&
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?$/.exec(command);
+            const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             const received = delivery && command === 'received';
-            if (!probe && !received && !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
+            if (!finish && !probe && !received &&
+                !['minimise', 'cover', 'partial', 'pin', 'above', 'restore', 'return'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -223,6 +233,17 @@ export async function run() {
             const win = actor.get_meta_window();
             if (delivery && !matchesResultsWindow(Meta, win, peer))
                 throw new Error('Notice target changed');
+            if (finish) {
+                if (!pending?.sent || !pending.commit || pending.win !== win)
+                    throw new Error('Missing original notice');
+                const count = confirmed.length;
+                pending.commit(Number(finish[1]));
+                if (uncover && GLib.get_monotonic_time() >= pending.deadlineUs)
+                    throw new Error('Overlap check ran out of time');
+                // Report the outcome only after the synchronous record.
+                step(confirmed.length > count ? 'recorded' : 'refused');
+                continue;
+            }
             if (received) {
                 if (!pending?.sent)
                     throw new Error('No reply in flight');
@@ -244,13 +265,24 @@ export async function run() {
                 continue;
             }
             if (probe) {
-                const [, action, id] = probe;
+                const [, action, id, deadline] = probe;
+                if (Boolean(deadline) !== (commit && action === 'watch'))
+                    throw new Error('Unexpected notice deadline');
                 if (action === 'watch') {
                     if (pending || id !== String(++serial))
                         throw new Error('Unexpected notice sequence');
                     const revoke = delivery && pinned ? () => child.get_stdin_pipe().close(null) : null;
                     const watch = watchNotice(win, revoke);
                     pending = {id, watch};
+                    if (commit) {
+                        pending.win = win;
+                        pending.deadlineUs = Number(deadline);
+                        const original = pending;
+                        const current = () => pending === original && original.sent &&
+                            matchesResultsWindow(Meta, win, peer);
+                        pending.commit = createNoticeCommit(Number(id), pending.deadlineUs, watch,
+                            current, GLib.get_monotonic_time, number => confirmed.push(number));
+                    }
                     if (pinned)
                         pinned.watch = watch;
                     step(watch.eligible ? 'armed' : 'blocked');
@@ -259,7 +291,7 @@ export async function run() {
                         throw new Error('Expected a clear, unused notice');
                     pending.sent = true;
                     reply(`clear ${id}`);
-                    if (pinned) {
+                    if (pinned && !commit) {
                         uncover = await coverResults(actor, true, pinned);
                         pinned = null;
                         partial++;
@@ -330,7 +362,9 @@ export async function run() {
             return;
         }
         if (delivery) {
-            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== 6)
+            if (commit && (confirmed.length !== 1 || confirmed[0] !== 1))
+                throw new Error('Expected only the fresh notice to be recorded');
+            if (pending || uncover || partial !== 1 || restored !== 1 || serial !== (commit ? 3 : 6))
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');
             return;

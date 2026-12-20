@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-stop` (#926, #709) is testing Stop
+after notice paint and before job start.
+
 Codex tested [notice pipe cleanup](../../clients/linux/desktop/README.md#closing-the-notice-pipe)
 on `agent/codex/notice-cleanup` (#926, #709). The launcher closed
 each reader on check, task exit or expiry. File descriptor counts

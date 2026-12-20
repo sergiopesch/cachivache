@@ -349,3 +349,61 @@ def test_cancelled_request_closes_reader_before_next_publication():
                 assert json.loads(launcher.recv(256)) == ["c_1", "camera", "next"]
                 writer.write(b"job next\n")
                 assert not check() and take() and not take()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher credentials")
+@pytest.mark.parametrize("case", ["fresh", "error", "cancel", "cancelling", "return", "deadline"])
+def test_job_reservation_retires_the_reader_without_driver_cleanup(case):
+    def current():
+        if case == "error":
+            raise RuntimeError("lost owner")
+        return True
+
+    async def job():
+        if case == "error":
+            with pytest.raises(RuntimeError, match="lost owner"):
+                check()
+        else:
+            assert check()
+        assert request.reader.closed  # before the publishing task finishes
+
+    async def publish():
+        nonlocal request, check, writer
+        deadline = time.monotonic() + (0.1 if case == "deadline" else 5)
+        request = NoticeRequest(control, os.getpid(), deadline, current, lambda: True)
+        check = request.reserve_for_job("c_1", "camera", "first")
+        writer = stack.enter_context(receive_writer(launcher))
+        assert json.loads(launcher.recv(256)) == ["c_1", "camera", "first"]
+        writer.write(b"job first\n")
+        if case in ("fresh", "error"):
+            await asyncio.create_task(job())  # like the real session
+        elif case in ("cancel", "cancelling"):
+            asyncio.current_task().cancel()
+            if case == "cancelling":
+                assert not check()  # cancellation requested but not delivered
+            await asyncio.sleep(0)
+        elif case == "deadline":
+            # Neither a check nor task completion can retire this pipe.
+            async with asyncio.timeout(1):
+                while not request.reader.closed:
+                    await asyncio.sleep(0.005)
+
+    async def run():
+        task = asyncio.create_task(publish())
+        if case in ("cancel", "cancelling"):
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            await task
+        await asyncio.sleep(0)  # run completion callbacks
+        assert request.reader.closed
+        with pytest.raises(BrokenPipeError):
+            writer.write(b"job first\n")
+        assert not check()
+
+    request = check = writer = None
+    control, launcher = socket.socketpair()
+    with control, launcher, ExitStack() as stack:
+        control.setblocking(False)
+        launcher.setblocking(False)
+        asyncio.run(run())

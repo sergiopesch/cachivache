@@ -69,7 +69,7 @@ async def session_trials(hub, kind, launcher):
                 hub.products = [wardrobe.JACKET]
             label = session.label
 
-            async def trial(request, number, deadline_us, fault):
+            async def trial(number, deadline_us, fault):
                 starts.clear()
                 provider.got = None
                 painted = False
@@ -88,12 +88,11 @@ async def session_trials(hub, kind, launcher):
 
                 if not direct:
                     session.label = hold_job
-                launcher.request = request
                 try:
                     text = "take my picture" if kind == "camera" else "try it on"
                     previous = {task.id for task in session.tasks.list()}
                     await brain._send(ws, "input.text.append", text=text)
-                    while request.reader is None:
+                    while launcher.reader is None:
                         await asyncio.sleep(0.001)
                     # Test metadata follows the writer. Shell arms on the
                     # descriptor socket before consulting this channel.
@@ -111,16 +110,18 @@ async def session_trials(hub, kind, launcher):
                         print("retired", number, flush=True)
                     await wait_for_completion(ws, previous)
                 finally:
-                    launcher.request = None
                     if not direct:
                         session.label = label
                 assert direct or painted
                 assert launcher.checked
-                fd = request.reader.fileno()
+                assert launcher.reader.closed
+                fd = launcher.fd
                 if fault in ("delayed", "covered", "queued"):
                     assert launcher.events == [(fd, select.POLLHUP)]
                 elif fault == "missing":
-                    assert not launcher.events
+                    assert launcher.events == []
+                elif fault == "late":
+                    assert launcher.events in (None, [(fd, select.POLLIN)])
                 elif fault not in ("lost", "overlap"):
                     assert launcher.events == [(fd, select.POLLIN)]
                 buffered_loss = launcher.events == [(fd, select.POLLIN | select.POLLHUP)]

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 11:28 UTC by Codex.
+Updated 2026-12-20 11:59 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -115,13 +115,13 @@ Updated 2026-12-20 11:28 UTC by Codex.
   of the 40 covered or expired after GTK accepted. Codex merged
   #935. The brain requires the original card and connection at job
   start. Codex merged #937. The private fixture blocked 20/20
-  interrupted notices even after uncovering. On
-  `agent/codex/notice-process` (#926), a separate test hub checked
-  the launcher and its own pipe. It accepted 40/40 fresh starts
-  and blocked all 120 invalid ones. The installed app still lacks
-  overlap protection. Codex has CI, merge and testing replacement
-  and launcher loss with one hub serving multiple requests.
-  Claude has review and spoken replay.
+  interrupted notices even after uncovering. Codex merged
+  #939 (separate hub per update). On `agent/codex/notice-reuse`
+  (#926), one hub across eight notices kept 80/80 fresh starts
+  and blocked all 240 invalid ones in 40 private runs. The installed
+  app still lacks overlap protection. Codex has CI, merge and a
+  second request before the first decision. Claude has review and
+  spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2518,4 +2518,11 @@ Updated 2026-12-20 11:28 UTC by Codex.
 - Merged #937. On `agent/codex/notice-process` (#926), 20 private
   GNOME runs checked a separate hub per update. No installed changes.
 - Codex has CI, merge and repeated requests on one hub. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 11:59 UTC, Codex
+- Merged #939. On `agent/codex/notice-reuse` (#926), cancellation,
+  replacement and losing the launcher name blocked simulated jobs
+  on a persistent hub. No installed changes.
+- Codex has CI, merge and overlapping requests. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

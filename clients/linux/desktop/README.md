@@ -859,6 +859,34 @@ can only act on disconnects it has observed. It still relies on GTK
 for visibility. A pinned window can hide a notice without taking
 focus (#926).
 
+#### A new request before a notice is confirmed
+
+Clearing or replacing a pending camera or try-on card ends its wait
+immediately. A late paint reply cannot confirm the next update, even
+if it has the same card ID. If the deadline fires first, the old
+request can post a timeout warning only when it still owns the notice
+at dismissal. A current notice with no reply still times out normally.
+
+Run the [stage socket tests](#checking-confirmations-on-the-stage-socket)
+with `-k 'superseded or new_notice'`. They cover replacement before
+and after confirmation, a delayed reply and clearing at timeout.
+On `890252f6`, four synthetic sessions showed a stale warning after
+the next answer. All four now leave the answer alone.
+
+For a timing check, use one private socket per build. Publish a
+synthetic notice, read it without replying and start a 200 ms test
+wait. Measure from calling `StageHub.clear()` until the waiting
+task resumes. Alternate build order across 20 pairs per kind.
+
+| Hub wait, median / p95 in ms | 890252f6 | With immediate retirement |
+| --- | --- | --- |
+| Camera | 200.503 / 204.377 | 0.040 / 0.100 |
+| Try-on | 200.458 / 203.613 | 0.033 / 0.058 |
+
+These times cover the offline hub only. The live deadlines and
+GTK visibility checks are unchanged. Pinned overlap remains open
+under #926.
+
 #### Covering a notice after the socket reply
 
 In the [private Shell fixture](#minimising-results), run with

@@ -17,14 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking pending camera and provider notices when a new
-request supersedes them on `agent/codex/notice-supersede` (#926, #709).
+Codex fixed [superseded notices](../../clients/linux/desktop/README.md#a-new-request-before-a-notice-is-confirmed)
+on `agent/codex/notice-supersede` (#926, #709). Clearing a pending
+request now ends its wait quietly, including a clear that wins the
+race with timeout dismissal. Next bind the compositor evidence to
+each outstanding request and test out-of-order delivery on one hub.
 
 Codex tested [repeated notices on one hub](../../clients/linux/desktop/README.md#repeating-notices-on-one-hub)
-on `agent/codex/notice-reuse` (#926, #709). All 80 fresh jobs started
-and all 240 invalid ones stopped in the private fixture. Next test
-a new request arriving before the old decision, including a late
-reply for the old card. The installed check remains open.
+in #941 (#926, #709). All 80 fresh jobs started and all 240 invalid
+ones stopped in the private fixture. The installed check remains open.
 
 Codex tested a [separate hub process](../../clients/linux/desktop/README.md#checking-a-notice-in-a-separate-hub-process)
 in #939 (#926, #709). One pipe per update kept 40/40 fresh starts

@@ -34,15 +34,24 @@ wait_for_headings = (
     os.environ.get("CACHIVACHE_TEST_CANCEL_OBSERVED") == "1" or os.environ.get("CACHIVACHE_TEST_CANCEL_OVERLAP") == "1"
 )
 cancelled = cancel_switch or cancel_delivery or wait_for_headings
+tray_start = None
 
 
 def on_results(available, reveal=False, *, unread):
-    global confirming, populating
+    global confirming, populating, tray_start
+    shown = GLib.get_monotonic_time() if tray_start is not None else None
     app._stage_results(available, reveal, unread=unread)
     results = app.stage_window.state.results
     if (ready_request or awaiting_confirmation) and unread != len(results):
         raise RuntimeError("view counted before Shell confirmation")
-    if populating:
+    if shown is not None:
+        if not available or reveal or app.window.get_visible() or result.get_mapped():
+            raise RuntimeError("timed answer was not delivered in the background")
+        if results != {"c_timed"} or unread != 1 or app.unread_results != 1:
+            raise RuntimeError("expected one unread background answer")
+        print(f"tray-timing {tray_start} {shown}", flush=True)
+        tray_start = None
+    elif populating:
         if result.get_mapped() or results != prior or unread != 1:
             raise RuntimeError("previous answer did not stay unread behind status")
         populating = False
@@ -84,6 +93,7 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
         # from the switch through confirmation, one per fixture answer.
         def __init__(self, *args, **kwargs):
             self.held = {}
+            self.resetting_tray = False
             super().__init__(*args, **kwargs)
 
         def _from_page(self, manager, value):
@@ -108,6 +118,11 @@ if os.environ.get("CACHIVACHE_TEST_WEBKIT") == "1":
                             print(f"observed {awaiting_confirmation}", flush=True)
                     return
             super()._from_page(manager, value)
+            if self.resetting_tray and value is not None and page_message(value.to_string()) == {"type": "empty"}:
+                self.resetting_tray = False
+                if self.state.live or app.has_results or app.unread_results:
+                    raise RuntimeError("dismissal left an answer in the stage or tray")
+                print("tray-reset", flush=True)
 
         def confirm(self):
             held, self.held = self.held, {}
@@ -245,6 +260,16 @@ def finish_answer(cid, mark, text):
                 raise RuntimeError("Shell delivery requested a GTK window")
             app._stage_results(True, unread=page.unread)
     # Wait for Shell to allocate or paint before sending the next request.
+
+
+def time_answer():
+    global tray_start
+    # A live stage accepts cards only after the renderer has loaded.
+    if not app.stage_window.state.loaded:
+        return GLib.SOURCE_CONTINUE
+    tray_start = GLib.get_monotonic_time()
+    answer("c_timed")
+    return GLib.SOURCE_REMOVE
 
 
 def command(_source, _condition):
@@ -392,6 +417,13 @@ def command(_source, _condition):
             app.stage_window.confirm()
         else:
             print(line, flush=True)
+    elif line == "tray-timing":
+        if time_answer():
+            GLib.timeout_add(10, time_answer)
+    elif line == "tray-reset":
+        # Wait for WebKit's empty page before timing a fresh card.
+        app.stage_window.resetting_tray = True
+        app.stage_window.show({"type": "dismiss", "v": 1, "id": "c_timed"})
     elif line == "populate":
         populating = True
         answer("c_prior")

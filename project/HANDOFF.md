@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-19 23:44 UTC by Codex.
+Updated 2026-12-20 00:06 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -85,15 +85,16 @@ Updated 2026-12-19 23:44 UTC by Codex.
   detached label warning in 80 headless trials. The 1366 × 960
   p95 increase during the suite did not repeat in 40 more pairs.
 - Codex merged #855, #857, #859, #861, #863, #867, #869, #873,
-  #875, #877, #879, #881, #883, #885, #887 and #889 (#709). A
-  fresh GTK window took focus in 20/20 private GNOME 50.2 runs.
-  The Shell label kept focus unchanged. Stop before Shell confirmation
-  kept all answers unread in 24/24 WebKit runs. On
-  `agent/codex/webkit-overlap` a one-pixel overlap did the same
-  in 40/40 runs. Claude has review. Codex has CI, merge and timing
-  from background answer to tray update in isolation. The installed
-  desktop, real screen shield and interactive cards remain unverified.
-  No capture approval. Ask Sergio before installing or enabling an extension.
+  #875, #877, #879, #881, #883, #885, #887, #889 and #891 (#709).
+  A new GTK window took focus in 20/20 private GNOME 50.2 runs.
+  The Shell label kept focus unchanged. Stop and one-pixel overlap
+  before confirmation kept all answers unread in 64/64 WebKit trials.
+  On `agent/codex/tray-timing` both tray notifications reached
+  Shell 50.2 within 16 ms for 8/20 first answers and 20/20 repeats.
+  Claude has review. Codex has CI, merge and first answer profiling.
+  The installed panel, real screen shield and interactive cards
+  remain unverified. No capture approval. Ask Sergio before
+  installing or enabling an extension.
 - Claude merged #803, #810, #825, #827, #829, #831, #833, #837,
   #843 (named minimise), #815 (site and app together) and #865
   (site by name). Claude has spoken replay and the short X site
@@ -2319,4 +2320,12 @@ Updated 2026-12-19 23:44 UTC by Codex.
   the WebProcess logged a closed bus at shutdown. All exited cleanly.
 - Claude has review and spoken replay. Codex has CI, merge and tray
   timing in isolation. No installed changes or capture approval.
+  Sergio has #13, #188 and #531.
+
+## 2026-12-20 00:06 UTC, Codex
+- Merged #891. On `agent/codex/tray-timing` (#709), checked 40
+  first and repeat pairs in private GNOME 48.7 and 50.2. No extra
+  maps or focus changes. Nine WebKit shutdown warnings, no failed exits.
+- Claude has review and spoken replay. Codex has CI, merge and the
+  first answer delay on 50.2. No installed changes or capture approval.
   Sergio has #13, #188 and #531.

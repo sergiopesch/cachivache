@@ -98,11 +98,16 @@ export async function run() {
                     'missing GTK request ID');
                 return id;
             }
+            if (command === 'tray-timing') {
+                const match = /^tray-timing (\d+) (\d+)$/.exec(response);
+                check(match, 'missing tray timestamps');
+                return [Number(match[1]), Number(match[2])];
+            }
             check(response === expected, 'unexpected GTK reply');
         }
         async function checkTray(command, expectedMaps) {
-            await exchange(command);
-            const suffix = command === 'clear' ? 'error' : 'error-results';
+            const reply = await exchange(command);
+            const suffix = command === 'clear' || command === 'tray-reset' ? 'error' : 'error-results';
             for (const prop of ['IconName', 'AttentionIconName']) {
                 const result = await Gio.DBus.session.call(sender, '/StatusNotifierItem',
                     'org.freedesktop.DBus.Properties', 'Get',
@@ -114,11 +119,17 @@ export async function run() {
             await sleep(100);
             check(mapped === expectedMaps && !focused.size && global.display.focus_window === other,
                 'background tray update mapped a window or changed focus');
+            return reply;
+        }
+        const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
+        if (mode === 'tray-timing') {
+            check(GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1', 'tray timing requires WebKit');
+            await timeTray(sender, checkTray);
+            return;
         }
         for (const command of ['waiting', 'waiting', 'clear'])
             await checkTray(command, 1);
         print('Tray check passed. No extra maps or focus changes.');
-        const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
         if (mode === 'pending-cancel' || mode === 'visible-cancel' || mode === 'visible-frame') {
             const {checkInterrupt} = await import('./wayland_surface.mjs');
             await checkInterrupt(child, sender, lookupPid, send, mode, check, waitFor);
@@ -269,6 +280,42 @@ export async function run() {
             obj.disconnect(id);
         child.get_stdin_pipe().close(null);
         await child.wait_check_async(null);
+    }
+}
+
+// Time the first receipt of each icon notification on Shell's private
+// bus. Property checks and the focus observation period finish later.
+async function timeTray(sender, checkTray) {
+    const bus = Gio.DBus.session;
+    const received = new Map();
+    const id = bus.signal_subscribe(sender, 'org.kde.StatusNotifierItem', null,
+        '/StatusNotifierItem', null, Gio.DBusSignalFlags.NONE,
+        (_bus, _sender, _path, _iface, member) => {
+            if ((member === 'NewIcon' || member === 'NewAttentionIcon') && !received.has(member))
+                received.set(member, GLib.get_monotonic_time());
+        });
+    async function measure() {
+        received.clear();
+        const sent = GLib.get_monotonic_time();
+        const [start, shown] = await checkTray('tray-timing', 1);
+        check(received.size === 2, 'missing tray icon notification');
+        const times = [...received.values()];
+        check(sent <= start && start <= shown && shown <= Math.min(...times),
+            'out-of-order tray timestamps');
+        const delivered = Math.max(...times);
+        return `to_shown_us=${shown - start} from_shown_us=${delivered - shown} total_us=${delivered - start}`;
+    }
+    try {
+        // Read both unmarked properties after installing the signal match.
+        await checkTray('clear', 1);
+        const first = await measure();
+        await checkTray('tray-reset', 1);
+        const repeat = await measure();
+        print(`Tray timing first ${first}`);
+        print(`Tray timing repeat ${repeat}`);
+        print('Tray timing passed. Both answers marked the tray without mapping a window or changing focus.');
+    } finally {
+        bus.signal_unsubscribe(id);
     }
 }
 

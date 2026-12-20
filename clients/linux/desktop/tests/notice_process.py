@@ -49,6 +49,10 @@ class Launcher:
         self.shell = shell
         self.parent = os.getppid()
         self.pid = shell.pid if shell else self.parent
+        self.pending = {}
+
+    def notice_check(self, card_id, kind, ack):
+        return self.pending.pop((card_id, kind, ack), None)
 
     def matches(self):
         try:
@@ -63,18 +67,10 @@ class Launcher:
 
 
 async def update(hub, owner, reader, launcher, headers, card, number, deadline, fault):
-    kind, ack = card["id"], str(number)
+    cid, ack = card["id"], str(number)
     card = dict(card, data=dict(card["data"], ack=ack))
-    seen = hub.expect_shown(kind, ack)
-    delivered = await hub.publish(card, owner=owner)
-    if delivered != 1 or not await seen:
-        raise RuntimeError("Expected one confirmed update")
-    print("seen", number, flush=True)
-    # A scheduling barrier only. No header can substitute for the job pipe.
-    if await asyncio.to_thread(read_header, headers) != b"resume\n":
-        raise RuntimeError("Expected a resume header")
     socket_ok = False
-    matched = await asyncio.to_thread(launcher.matches)
+    matched = False
     receipt = NoticeReceipt(reader, number, deadline, lambda: matched, launcher.bound, job=True)
 
     def check():
@@ -82,7 +78,22 @@ async def update(hub, owner, reader, launcher, headers, card, number, deadline, 
         socket_ok = True
         return receipt.take()
 
-    assert hub.bind_notice_check(kind, seen, check)
+    # Reserve the private reader before the real publication hook runs.
+    key = (cid, card["kind"], ack)
+    launcher.pending[key] = check
+    seen = hub.expect_shown(cid, ack)
+    try:
+        delivered = await hub.publish(card, owner=owner)
+        assert key not in launcher.pending
+    finally:
+        launcher.pending.pop(key, None)
+    if delivered != 1 or not await seen:
+        raise RuntimeError("Expected one confirmed update")
+    print("seen", number, flush=True)
+    # A scheduling barrier only. No header can substitute for the job pipe.
+    if await asyncio.to_thread(read_header, headers) != b"resume\n":
+        raise RuntimeError("Expected a resume header")
+    matched = await asyncio.to_thread(launcher.matches)
     if fault == "cancel":
         await hub.clear()
     elif fault == "replace":
@@ -102,15 +113,15 @@ async def update(hub, owner, reader, launcher, headers, card, number, deadline, 
         # Fence delivery on this bus. Both point-in-time owner lookups still agree.
         owner_now = await asyncio.to_thread(lookup, launcher.bus, "GetNameOwner", ALIAS)
         assert owner_now == launcher.name
-    started = await hub.take_shown(kind, seen, deadline)
-    assert not await hub.take_shown(kind, seen, deadline)
+    started = await hub.take_shown(cid, seen, deadline)
+    assert not await hub.take_shown(cid, seen, deadline)
     if socket_ok:
         assert not receipt.take()
     # Leave retired jobs unread. Closing this reader discards their bytes.
     if fault in ("cancel", "replace"):
         assert not socket_ok and events == [(reader.fileno(), select.POLLIN)]
         if fault == "replace":
-            assert hub.cards[kind].msg["data"] == {"text": "New"}
+            assert hub.cards[cid].msg["data"] == {"text": "New"}
     print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
 
 
@@ -118,7 +129,7 @@ async def run(bus, headers, shell=None):
     name, number, deadline_us, kind, token, reuse = json.loads(read_header(headers))
     assert reuse == (shell is not None)
     launcher = Launcher(bus, name, shell)
-    hub = StageHub(token, require_notice_check=True)
+    hub = StageHub(token, notice_check_factory=launcher.notice_check)
     owner = object()
     data = (
         dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back " * 6, saving=False)

@@ -17,15 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is connecting explicit Results and Status menu actions to the
-shared window and checking first frames on `agent/codex/tray-results` (#709).
+Codex split Show results and Show status on `agent/codex/tray-results`
+(#709). The shared window opens on the requested page. A fresh heading
+check after Wayland mapping cleared the unread dot in 40/40 rapid opens,
+up from 30/40 in the first implementation. Provider notices still need
+their own visible paint. Check notices that arrive during remapping next.
 
 Codex tested [opening the first unread answer](../../clients/linux/desktop/shell/README.md#opening-the-first-unread-answer)
-on `agent/codex/stage-startup` (#709). Following #895, dropping the
+in #898 (#709). Following #895, dropping the
 body font shortened first tray delivery but slowed opening from
 31.81/44.43 to 37.58/48.60 ms (median/p95, 20 private GNOME 50.2 pairs).
 Kept the stylesheet. Check both paths when testing startup changes.
-Next isolate the first frame cost on explicit open.
 
 Codex measured [background tray notifications](../../clients/linux/desktop/shell/README.md#timing-the-tray-update)
 in #893 (#709). On private GNOME 50.2 both icon signals arrived

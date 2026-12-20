@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import math
 import os
 import select
 import socket
@@ -22,13 +23,13 @@ def verify_peer(control: socket.socket, launcher_pid: int) -> None:
 
 @contextmanager
 def job_reader(
-    control: socket.socket, launcher_pid: int, *, identity: tuple[str, str, str] | None = None
+    control: socket.socket, launcher_pid: int, *, publication: tuple[str, str, str, int] | None = None
 ) -> Iterator[FileIO]:
     """Give only the original launcher a writer. Retire this reader on every exit."""
     verify_peer(control, launcher_pid)
     packet = b"\0"  # Gio.UnixConnection.receive_fd consumes this byte.
-    if identity is not None:
-        packet += json.dumps(identity, separators=(",", ":")).encode() + b"\n"
+    if publication is not None:
+        packet += json.dumps(publication, separators=(",", ":")).encode() + b"\n"
     reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
     with FileIO(reader, "rb") as source:
         try:
@@ -119,9 +120,16 @@ class NoticeRequest:
         if self._spent:
             return None
         self._spent = True
-        if self._control.gettimeout() != 0 or not self._bound() or time.monotonic() >= self._deadline:
+        if self._control.gettimeout() != 0 or not self._bound() or not math.isfinite(self._deadline):
             return None
-        self.reader = self._stack.enter_context(job_reader(self._control, self._pid, identity=(card_id, kind, ack)))
+        # GLib uses monotonic microseconds. Round down without letting
+        # a floating-point multiplication round up across a boundary.
+        numerator, denominator = self._deadline.as_integer_ratio()
+        cutoff_us = numerator * 1_000_000 // denominator
+        if not time.monotonic() * 1_000_000 < cutoff_us < 2**53:
+            return None
+        publication = (card_id, kind, ack, cutoff_us)
+        self.reader = self._stack.enter_context(job_reader(self._control, self._pid, publication=publication))
         return NoticeReceipt(self.reader, ack, self._deadline, self._current, self._bound, job=True).take
 
     def reserve_for_job(self, card_id: str, kind: str, ack: str) -> "NoticeJob | None":

@@ -1,3 +1,17 @@
+// Read the private writer's metadata before consulting any test controls.
+export function parseNoticePublication(line, kind, nowUs) {
+    const fields = JSON.parse(line);
+    if (!Array.isArray(fields) || fields.length !== 4)
+        throw new Error('Invalid notice publication');
+    const [card, name, ack, deadlineUs] = fields;
+    if (name !== kind || typeof card !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(card) ||
+        typeof ack !== 'string' || !/^[0-9a-f]{16}$/.test(ack) ||
+        !Number.isSafeInteger(nowUs) || nowUs < 0 ||
+        !Number.isSafeInteger(deadlineUs) || deadlineUs <= nowUs)
+        throw new Error('Invalid or expired notice publication');
+    return {deadlineUs, matches: (id, reply) => id === card && reply === ack};
+}
+
 // Offline only. Record the decision on the compositor's main loop.
 // Never send a reusable approval back to the client.
 export function createNoticeCommit(id, deadlineUs, watch, current, now, record) {

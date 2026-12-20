@@ -228,7 +228,7 @@ async def run(bus, headers, shell=None):
                     launcher.trial_deadline = deadline_us / 1_000_000
                     launcher.reader = None
                     if trial:
-                        await trial(number, deadline_us, fault)
+                        await trial(number, fault)
                     else:
                         # Model the session's separate task per request. The
                         # launcher owns cleanup even if take is skipped.

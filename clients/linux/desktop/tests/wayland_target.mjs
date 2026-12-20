@@ -58,7 +58,7 @@ export async function run() {
         const matches = w => matchesResultsWindow(Meta, w, peer);
         const created = new Map(), focused = new Set();
         let mapped = 0, matched = 0;
-        let alreadyMapped = false, firstFrame = false, focusedByFirstFrame = false;
+        let alreadyMapped = false, firstFrame = 0, focusedByFirstFrame = false;
         signals.push([global.display, global.display.connect('window-created', (_, w) => {
             created.set(w, matches(w));
         })]);
@@ -72,7 +72,7 @@ export async function run() {
                 alreadyMapped = actor.is_mapped();
                 const id = actor.connect('first-frame', () => {
                     actor.disconnect(id);
-                    firstFrame = true;
+                    firstFrame = GLib.get_monotonic_time();
                     focusedByFirstFrame = focused.has(w) || w.has_focus();
                 });
             }
@@ -131,7 +131,7 @@ export async function run() {
         const mode = GLib.getenv('CACHIVACHE_TEST_SURFACE');
         if (['tray-timing', 'tray-settled', 'tray-open'].includes(mode)) {
             check(GLib.getenv('CACHIVACHE_TEST_WEBKIT') === '1', 'tray timing requires WebKit');
-            await timeTray(sender, checkTray, mode);
+            await timeTray(sender, checkTray, mode, () => firstFrame);
             return;
         }
         for (const command of ['waiting', 'waiting', 'clear'])
@@ -292,7 +292,7 @@ export async function run() {
 
 // Time the first receipt of each icon notification on Shell's private
 // bus. Property checks and the focus observation period finish later.
-async function timeTray(sender, checkTray, mode) {
+async function timeTray(sender, checkTray, mode, getFirstFrame) {
     const bus = Gio.DBus.session;
     const received = new Map();
     const id = bus.signal_subscribe(sender, 'org.kde.StatusNotifierItem', null,
@@ -330,7 +330,9 @@ async function timeTray(sender, checkTray, mode) {
                 'wrong page or invalid opening timestamps');
             check(received.size === 2 && Math.min(...received.values()) >= start, 'missing tray reset on read');
             print(`Tray timing first ${first}`);
-            print(`Tray open to_painted_us=${painted - start}`);
+            const frame = getFirstFrame();
+            check(frame >= start, 'Results frame preceded the request');
+            print(`Tray open to_painted_us=${painted - start} to_first_frame_us=${frame - start}`);
             print('Tray open passed. The answer stayed quiet until requested and both icons reset on read.');
             return;
         }

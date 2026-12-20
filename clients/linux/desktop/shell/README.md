@@ -268,20 +268,44 @@ waits. Adding that wait to the app would delay the first answer.
 
 Use the same headless command with `CACHIVACHE_TEST_SURFACE=tray-open`
 in place of `tray-timing`. Look for `Tray timing first`,
-`Tray open to_painted_us` and `Tray open passed`. After the first
-quiet delivery and its focus check, the fixture explicitly opens
-Results instead of dismissing the answer. Only this request may map
-the Results window. No input events or panel host are involved.
+`Tray open to_painted_us=… to_first_frame_us=…` and `Tray open passed`.
+After the quiet delivery and focus check, the GTK fixture sends
+a DBusMenu click for **Show results (1)** on its private bus. Only
+this request may map the shared window. The test uses a prebuilt
+status window without a panel host or real input.
 
-GTK times the call to `show_window(results=True)` through the
-validated `painted` reply from the same page. WebKit sends it from the second
-animation callback. The test cannot measure display latency.
-The answer must still be present. The test also waits for its heading
-to count as viewed, checks one Results map and a first frame in Shell,
-and requires fresh signals and reset values for both tray icons.
-The heading may be observed before or after the paint reply.
+Both intervals start just before the click. One ends at the validated
+`painted` reply from the same page, sent from the second WebKit animation
+callback. The other ends at the matching Shell actor’s `first-frame` signal.
+Neither measures when the card reaches the physical display.
+The answer must remain available. The test also waits for its heading
+to count as viewed, checks one Results map and requires fresh signals
+and reset values for both tray icons. The heading may be observed
+before or after the paint reply.
 
-On 20 Dec 2026 we compared the current stage with a disposable copy
+On 20 Dec 2026 we ran 20 pairs of fresh private GNOME 50.2 sessions
+with software rendering at 1366 × 960. Alternate which runs first.
+For the control use the app, stage and `wayland_target.py` from
+`59152443` with the same updated Shell timer. Its direct method call
+was a test shortcut. The old menu had no direct route to Results.
+Values are median / nearest-rank p95 in ms.
+
+| Open method | WebKit painted reply | Shell first frame |
+| --- | ---: | ---: |
+| Direct call | 34.94/43.93 | 30.79/36.07 |
+| Show results via DBusMenu | 36.19/50.00 | 33.34/49.08 |
+
+All 40 sessions passed. Ten sessions logged a closed bus at WebKit shutdown.
+In a separate rapid reopen check, deliver a fresh synthetic answer,
+click Show results, wait up to five seconds for the dot to clear,
+then dismiss and immediately repeat in the same session. Before the
+native mapping fix, 7/20 answers on GNOME 50.2 and 3/20 on 48.7
+stayed unread. After the fix all 40 cleared. The host asks WebKit
+to observe the current headings again. It never reuses a hidden
+observation or confirms a provider from a heading.
+
+In #898 the fixture called `show_window(results=True)` directly.
+On 20 Dec 2026 we compared that stage with a disposable copy
 that removed only `font-family: system-ui, sans-serif` from `body`
 in `stage/stage.css`. Run 20 pairs of fresh sessions, alternating
 which stylesheet goes first. Private GNOME 50.2, 1366 × 960,

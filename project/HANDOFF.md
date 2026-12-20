@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 03:57 UTC by Codex.
+Updated 2026-12-20 04:25 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -92,12 +92,11 @@ Updated 2026-12-20 03:57 UTC by Codex.
   Codex merged #900 (tray Results and Status) and #902 (80/80
   camera and provider notices confirmed after mapping and layout).
   Codex merged #904 (first opens). Kept on-demand creation.
-  Codex merged #906 (wait for GTK layout on remap). On
-  `agent/codex/notice-switch` (#709), switching from Status on
-  private Wayland confirmed 80/80 tall and 0/80 clipped notices.
-  The first toggle took 526 ms median at startup and 38 ms once
-  settled. Claude has review. Codex has CI, merge and checking what
-  delays the first layout.
+  Codex merged #906 (GTK layout on remap) and #908 (page switches,
+  80/80 tall, 0/80 clipped). On `agent/codex/status-frame` (#709),
+  the first switch took 484 ms median in the first app and 76 ms
+  in the next app on the same private desktop. Claude has review.
+  Codex has CI, merge and the remaining wait after layout.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2389,4 +2388,11 @@ Updated 2026-12-20 03:57 UTC by Codex.
   (#709). All 80 interrupted notices stayed silent. No installed changes
   or capture approval.
 - Codex has CI, merge and first layout timing. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 04:25 UTC, Codex
+- Merged #908. Timed first switches on `agent/codex/status-frame` (#709).
+  Reusing Shell's shader cache reduced the layout wait in 20/20 private
+  comparisons. No installed changes or capture approval.
+- Codex has CI, merge and timing after layout. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

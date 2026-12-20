@@ -28,10 +28,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
+    mode.add_argument("--first-switch", choices=("tray", "button"), help="time the first switch without interruption")
     mode.add_argument("--resize", choices=("direct", "late"), help="resize with a notice at or just after map")
     mode.add_argument("--first-open", choices=("camera", "tryon"), help="time the first pair in a fresh app")
     parser.add_argument("--prepare", action="store_true", help="build the hidden GTK window while WebKit loads")
     args = parser.parse_args()
+    switch = args.first_switch or args.switch
     if args.prepare and not args.first_open:
         parser.error("--prepare requires --first-open")
 
@@ -55,6 +57,11 @@ def main():
                 # window maps. Deliver from the main loop, outside map.
                 GLib.idle_add(self.deliver_notice, priority=GLib.PRIORITY_HIGH)
 
+        def _laid_out(self, clock):
+            if args.first_switch:
+                layouts.append(time.monotonic_ns())
+            super()._laid_out(clock)
+
         def deliver_notice(self):
             self.show(queued.pop())
             return GLib.SOURCE_REMOVE
@@ -66,6 +73,7 @@ def main():
         return GLib.SOURCE_REMOVE
 
     mapped = []
+    layouts = []
     started = time.monotonic_ns()
     stage = app.stage_window = TimedStage(
         app,
@@ -88,7 +96,7 @@ def main():
     provider = dict(name="Jacket", provider="FASHN", sending=True)
     camera = dict(phase="waiting", pose="front", step=1, of=3, hint="Stand back", saving=False)
 
-    if args.switch:
+    if switch:
         app.do("show_status")
         window = app.window
         wait_for(lambda: window.get_mapped() and window.get_surface().get_mapped())
@@ -97,7 +105,7 @@ def main():
         stage.window.connect("map", lambda *_: unexpected.append("Separate stage opened"))
 
     def select_results(active):
-        if args.switch == "tray":
+        if switch == "tray":
             app.do("show_results" if active else "show_status")
         else:
             window.results.set_active(active)
@@ -107,11 +115,12 @@ def main():
     def open_notice(kind, data, token):
         assert not app.has_results and not stage._mapped()
         mapped.clear()
+        layouts.clear()
         mark = time.monotonic_ns() // 1000
         stage.show(dict(working, id=kind, data=dict(variant="working", accepted_mono_us=mark)))
         start = time.monotonic_ns()
         card = dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack=token))
-        if args.switch:
+        if switch:
             stage.show(card)
             wait_for(lambda: kind in stage.state.results)
             assert not stage.view.get_mapped() and not events and not mapped
@@ -130,7 +139,7 @@ def main():
 
     def dismiss(kind):
         stage.show(dict(type="dismiss", id=kind))
-        if args.switch:
+        if switch:
             wait_for(lambda: not app.has_results)
             assert window.get_mapped() and not stage.view.get_mapped() and not unexpected
         else:
@@ -147,7 +156,7 @@ def main():
         dismiss(kind)
         assert not events
 
-    resizing = bool(args.resize or args.switch)
+    resizing = bool(args.resize or switch)
     if resizing:
         # Both disclosures fit in the tall window but extend below the
         # short viewport. Resize only while the WebView is hidden.
@@ -156,7 +165,7 @@ def main():
     trials = [("tryon", provider), ("camera", camera)]
     if args.first_open == "camera":
         trials.reverse()
-    pairs = 1 if args.first_open else 20
+    pairs = 1 if args.first_open or args.first_switch else 20
     confirmed = 0
     clipped = 0
     stale = 0
@@ -167,7 +176,7 @@ def main():
                 interrupt(kind, data)
             if resizing and app.window:
                 app.window.set_default_size(480, 235 if short else 680)
-                if args.switch:
+                if switch:
                     # Wait for Status to resize, never for the hidden WebView.
                     wait_for(lambda short=short: 0 < window.get_height() < 350 if short else window.get_height() > 500)
             token = f"test_{kind}_{n}"
@@ -182,6 +191,16 @@ def main():
             if events:
                 [(cid, ack, visible, when)] = events
                 assert (cid, ack, visible) == (kind, token, True)
+                if args.first_switch and not short:
+                    [native] = mapped
+                    [layout] = layouts
+                    assert start <= native <= layout <= when
+                    print(
+                        f"switch {switch} map_us={(native - start) // 1000} "
+                        f"layout_us={(layout - native) // 1000} after_layout_us={(when - layout) // 1000} "
+                        f"total_us={(when - start) // 1000}",
+                        flush=True,
+                    )
                 if kind == args.first_open:
                     [native] = mapped
                     assert ready <= start <= native <= when
@@ -199,7 +218,7 @@ def main():
                     confirmed += 1
             print(kind, n, elapsed, flush=True)
             events.clear()
-            if args.switch:
+            if switch:
                 select_results(False)
             dismiss(kind)
         trials.reverse()

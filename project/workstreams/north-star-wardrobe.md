@@ -17,11 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex timed the [first switch](../../clients/linux/desktop/README.md#timing-the-first-switch-on-a-fresh-desktop)
+on `agent/codex/status-frame` (#709). The second app on the same
+software desktop reached GTK layout sooner in 20/20 rounds. Reusing
+only Shell's shader cache helped in all 20 comparisons too. Check the
+remaining 51 ms median after layout on an already running desktop next.
+
 Codex checked [Status page switches](../../clients/linux/desktop/README.md#switching-from-status-to-results)
-on `agent/codex/notice-switch` (#709). With #906, both the tray action
-and Results button kept the shared window open. All 80 tall notices
-confirmed, with no confirmations for clipped or withdrawn notices.
-Check what delays the first GTK layout during Status startup next.
+in #908 (#709). With #906, both the tray action and Results button kept
+the shared window open. All 80 tall notices confirmed, with no
+confirmations for clipped or withdrawn notices.
 
 Codex checked [resized notices](../../clients/linux/desktop/README.md#reopening-at-a-different-height)
 in #906 (#709). Wait for GTK layout after mapping,

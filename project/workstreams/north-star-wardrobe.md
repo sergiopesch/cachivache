@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-cleanup` (#926, #709) is moving
+notice pipe cleanup from the test driver to the launcher.
+
 Codex tested [job start without a pause after shown](../../clients/linux/desktop/README.md#job-start-without-a-pause-after-shown)
 on `agent/codex/notice-start` (#926, #709). All 100 fresh jobs ran
 and all 220 invalid requests stayed blocked. Next let the launcher

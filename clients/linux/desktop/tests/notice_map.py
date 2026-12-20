@@ -5,7 +5,9 @@ import json
 import os
 import select
 import sys
+import tempfile
 import time
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +26,35 @@ def wait_for(condition):
             raise TimeoutError("Missing GTK or WebKit update")
         GLib.MainContext.default().iteration(False)
         time.sleep(0.001)
+
+
+@contextmanager
+def supervised_hub():
+    """Use the desktop supervisor, with only a synthetic brain and disposable state."""
+    from cachivache_desktop.config import AppConfig, ServiceConfig
+    from cachivache_desktop.services import Supervisor
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        address = root / "headers.sock"
+        brain = ServiceConfig("brain", [sys.executable, str(Path(__file__).with_name("notice_process.py"))])
+        supervisor = Supervisor(
+            AppConfig([brain], root), lambda *_: None, lambda *_: None, {"NOTICE_HEADERS": str(address)}
+        )
+        service = supervisor.services["brain"]
+        service.pid_path = root / "brain.pid"
+        try:
+            if not supervisor.start():
+                raise RuntimeError("Could not launch supervised hub")
+            proc = service.proc
+            wait_for(lambda: address.exists() or proc.poll() is not None)
+            assert proc.poll() is None
+            print("supervisor", json.dumps([proc.pid, str(address)]), flush=True)
+            yield
+            wait_for(lambda: proc.poll() is not None)
+            assert proc.returncode == 0
+        finally:
+            supervisor.shutdown()
 
 
 def main():
@@ -47,7 +78,7 @@ def main():
     parser.add_argument("--job", action="store_true", help="interrupt after shown has reached the stage hub")
     parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe")
     parser.add_argument(
-        "--reuse", choices=("overlap", "vanish"), help="keep one hub and stage connection across notices"
+        "--reuse", choices=("overlap", "vanish", "owner"), help="keep one hub and stage connection across notices"
     )
     args = parser.parse_args()
     if args.reuse and not args.process:
@@ -673,7 +704,7 @@ def main():
                 print("resume", flush=True)
                 expected = (
                     case not in ("late", "cancel", "replace"),
-                    case not in ("peer", "vanish"),
+                    case not in ("peer", "vanish", "owner"),
                     case in ("overlap", "lost"),
                     case == "fresh",
                 )
@@ -760,22 +791,23 @@ def main():
             cases = ("fresh", "missing", "late", "overlap")
         if args.reuse:
             # Losing the bus name ends a launch. Overlap retires just one job.
-            ending = ("fresh", "vanish") if args.reuse == "vanish" else ("overlap", "fresh")
+            ending = ("fresh", args.reuse) if args.reuse != "overlap" else ("overlap", "fresh")
             cases = ("fresh", "cancel", "missing", "replace", "late", "stale", *ending)
         elif args.process:
             cases += ("peer", "stale", "lost", "fresh")
-        try:
-            for number, case in enumerate(cases, 1):
-                delivery(number, case)
-                finish_delivery(case)
-                if case == "disconnect":
-                    stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
-                    wait_for(lambda: kind in stage.state.results)
-                    select_results(True)
-                    wait_for(lambda: kind not in stage.state.arrived)
-        finally:
-            if link is not None:
-                link.stop()
+        with supervised_hub() if args.reuse else nullcontext():
+            try:
+                for number, case in enumerate(cases, 1):
+                    delivery(number, case)
+                    finish_delivery(case)
+                    if case == "disconnect":
+                        stage.show(dict(notice, id=kind, kind="answer", title="Answer", data=dict(text="Test")))
+                        wait_for(lambda: kind in stage.state.results)
+                        select_results(True)
+                        wait_for(lambda: kind not in stage.state.arrived)
+            finally:
+                if link is not None:
+                    link.stop()
         sender.bind(None)
         bus.signal_unsubscribe(listener)
         assert not events and not unexpected

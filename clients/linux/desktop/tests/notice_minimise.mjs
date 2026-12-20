@@ -153,11 +153,19 @@ async function busQuery(method, name) {
 }
 
 // One hub and a separate, revocable writer per update.
-function startHub(script, name, number, deadline, kind, reuse) {
-    const hub = Gio.Subprocess.new(['/usr/bin/python3', script],
+function startHub(script, name, number, deadline, kind, supervisor) {
+    const hub = supervisor ? null : Gio.Subprocess.new(['/usr/bin/python3', script],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
-    const output = new Gio.DataInputStream({base_stream: hub.get_stdout_pipe()});
-    const headers = hub.get_stdin_pipe();
+    const pid = supervisor ? supervisor[0] : Number(hub.get_identifier());
+    let channel, headers, output;
+    async function connect(address) {
+        const connection = await Gio.SocketClient.new().connect_async(Gio.UnixSocketAddress.new(address), null);
+        if (connection.get_socket().get_credentials().get_unix_pid() !== pid) {
+            connection.close(null);
+            throw new Error('Unexpected notice hub');
+        }
+        return connection;
+    }
     const header = word => headers.write_all(new TextEncoder().encode(word + '\n'), null);
     async function read() {
         const [line] = await output.read_line_async(GLib.PRIORITY_DEFAULT, null);
@@ -166,7 +174,7 @@ function startHub(script, name, number, deadline, kind, reuse) {
         return new TextDecoder().decode(line);
     }
     const token = (GLib.uuid_string_random() + GLib.uuid_string_random()).replaceAll('-', '');
-    let resume, control, writer, finished = false;
+    let control, writer, finished = false, current = number;
     async function receive(serial) {
         // Wait asynchronously for send_fds to finish. Never block Shell on a missing fd.
         if (await read() !== `writer ${serial}`)
@@ -179,44 +187,48 @@ function startHub(script, name, number, deadline, kind, reuse) {
     }
     return {
         async launch() {
-            header(JSON.stringify([name, number, deadline, kind, token, reuse]));
+            if (supervisor)
+                channel = await connect(supervisor[1]);
+            headers = channel ? channel.get_output_stream() : hub.get_stdin_pipe();
+            output = new Gio.DataInputStream({base_stream: channel ? channel.get_input_stream() : hub.get_stdout_pipe()});
+            header(JSON.stringify([name, number, deadline, kind, token, Boolean(supervisor)]));
             const [stage, address] = JSON.parse(await read());
-            control = await Gio.SocketClient.new().connect_async(Gio.UnixSocketAddress.new(address), null);
-            const socket = control.get_socket();
-            if (socket.get_credentials().get_unix_pid() !== Number(hub.get_identifier()))
-                throw new Error('Unexpected notice hub');
-            socket.set_blocking(false);
+            control = await connect(address);
+            control.get_socket().set_blocking(false);
             await receive(number);
             return JSON.stringify([stage, token]);
         },
         async next(serial, until, fault) {
             header(JSON.stringify([serial, until, fault]));
             await receive(serial);
+            current = serial;
         },
         write: word => writer.write_all(new TextEncoder().encode(word + '\n'), null),
         close,
         async seen() {
-            const match = /^seen ([1-9][0-9]*)$/.exec(await read());
-            if (!match)
+            if (await read() !== `seen ${current}`)
                 throw new Error('Missing shown at hub');
-            resume = Number(match[1]);
         },
         async result() {
-            // Release the barrier even when the evidence pipe is gone.
-            hub.send_signal(resume);
+            header('resume');
             return read();
         },
         async finish() {
             // Python waits for StageLink to disconnect when closing the server.
-            headers.close(null);
-            await hub.wait_check_async(null);
+            if (channel) {
+                channel.close(null); // GTK waits for the supervised process to exit.
+            } else {
+                headers.close(null);
+                await hub.wait_check_async(null);
+            }
             finished = true;
         },
         stop() {
             close();
-            headers.close(null);
+            channel?.close(null);
+            headers?.close(null);
             control?.close(null);
-            if (!finished)
+            if (hub && !finished)
                 hub.force_exit();
         },
     };
@@ -236,7 +248,8 @@ export async function run() {
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
     const loss = GLib.getenv('NOTICE_JOB') === 'loss';
-    const reuse = loss || GLib.getenv('NOTICE_JOB') === 'reuse';
+    const changeOwner = GLib.getenv('NOTICE_JOB') === 'owner';
+    const reuse = loss || changeOwner || GLib.getenv('NOTICE_JOB') === 'reuse';
     const separate = reuse || GLib.getenv('NOTICE_JOB') === 'process';
     const job = separate || GLib.getenv('NOTICE_JOB') === '1';
     const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
@@ -254,12 +267,20 @@ export async function run() {
     if (separate)
         args.push('--process');
     if (reuse)
-        args.push('--reuse', loss ? 'vanish' : 'overlap');
+        args.push('--reuse', loss ? 'vanish' : changeOwner ? 'owner' : 'overlap');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
-    let uncover, pinned, pending, lastClear, shared, launcher;
+    let uncover, pinned, pending, lastClear, shared, launcher, supervisor;
+    const alias = 'org.example.CachivacheTest.Shell';
+    async function claim(bus, flags) {
+        const result = await bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus',
+            'org.freedesktop.DBus', 'RequestName', new GLib.Variant('(su)', [alias, flags]),
+            null, Gio.DBusCallFlags.NONE, 1000, null);
+        if (result.deepUnpack()[0] !== 1)
+            throw new Error('Could not acquire private test name');
+    }
     let serial = 0;
     const reply = line => child.get_stdin_pipe().write_all(new TextEncoder().encode(line + '\n'), null);
     let peer, listener, step = reply;
@@ -267,16 +288,24 @@ export async function run() {
     try {
         // A second connection lets Shell relinquish its original unique name
         // for this hub while keeping the private test controls available.
-        if (loss) {
+        if (loss || changeOwner) {
             launcher = Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
                 Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
                 null, null);
+            if (changeOwner)
+                await claim(launcher, Gio.BusNameOwnerFlags.ALLOW_REPLACEMENT);
         }
         for (;;) {
             const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
             if (line === null)
                 break;
             const command = new TextDecoder().decode(line);
+            if (reuse && command.startsWith('supervisor ')) {
+                if (supervisor || pending)
+                    throw new Error('Unexpected supervisor');
+                supervisor = JSON.parse(command.slice(11));
+                continue;
+            }
             if (delivery && command.startsWith('launch ')) {
                 if (peer)
                     throw new Error('Duplicate launch');
@@ -307,7 +336,7 @@ export async function run() {
                 continue;
             }
             const probe = (guard || delivery) &&
-                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish))?$/.exec(command);
+                /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner))?$/.exec(command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
             if (separate && command === 'sent') {
                 await pending.hub.seen();
@@ -317,6 +346,12 @@ export async function run() {
             if (separate && command === 'resume') {
                 if (pending.fault === 'lost')
                     pending.hub.close(); // no overlap, only the writer disappeared
+                if (pending.fault === 'owner') {
+                    await claim(Gio.DBus.session, Gio.BusNameOwnerFlags.REPLACE);
+                    if (await busQuery('GetNameOwner', alias) !== Gio.DBus.session.get_unique_name() ||
+                        !await busQuery('NameHasOwner', launcher.get_unique_name()))
+                        throw new Error('Expected a new owner with the old connection still alive');
+                }
                 if (pending.fault === 'vanish') {
                     const name = launcher.get_unique_name();
                     launcher.close_sync(null);
@@ -356,7 +391,7 @@ export async function run() {
                     throw new Error('No reply in flight');
                 const {watch} = pending;
                 pending.hub?.close();
-                if (!reuse) {
+                if (!reuse || serial === 8) {
                     await pending.hub?.finish();
                     pending.hub?.stop();
                     shared = null;
@@ -390,7 +425,9 @@ export async function run() {
                     if (separate && !hub) {
                         const script = fixture.get_parent().get_child('notice_process.py').get_path();
                         const name = fault === 'peer' ? peer.sender : (launcher ?? Gio.DBus.session).get_unique_name();
-                        hub = startHub(script, name, serial, Number(deadline), delivery, reuse);
+                        if (reuse && !supervisor)
+                            throw new Error('Missing supervised hub');
+                        hub = startHub(script, name, serial, Number(deadline), delivery, supervisor);
                     }
                     // Normal teardown also withdraws the watch. Only a still
                     // outstanding update can revoke its own writer.
@@ -503,11 +540,6 @@ export async function run() {
             step('ok');
         }
         await child.wait_check_async(null);
-        if (shared) {
-            await shared.finish();
-            shared.stop();
-            shared = null;
-        }
         if (focus) {
             if (restored !== 6)
                 throw new Error('Missing focus transitions');
@@ -520,7 +552,7 @@ export async function run() {
                 throw new Error('Expected clear views before job interruption');
             if (commit && !job && (confirmed.length !== 1 || confirmed[0] !== 1))
                 throw new Error('Expected only the fresh notice to be recorded');
-            const covers = loss ? 0 : 1;
+            const covers = loss || changeOwner ? 0 : 1;
             if (pending || shared || uncover || partial !== covers || restored !== covers || serial !== expected)
                 throw new Error('Missing return checks');
             print('Notice delivery checks passed');

@@ -11,13 +11,17 @@ from contextlib import contextmanager
 from io import FileIO
 
 
-@contextmanager
-def job_reader(control: socket.socket, launcher_pid: int) -> Iterator[FileIO]:
-    """Give only the original launcher a writer. Retire this reader on every exit."""
+def verify_peer(control: socket.socket, launcher_pid: int) -> None:
     credentials = struct.Struct("iII")
     pid, uid, _ = credentials.unpack(control.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, credentials.size))
     if pid != launcher_pid or uid != os.geteuid():
         raise PermissionError("Unexpected notice launcher")
+
+
+@contextmanager
+def job_reader(control: socket.socket, launcher_pid: int) -> Iterator[FileIO]:
+    """Give only the original launcher a writer. Retire this reader on every exit."""
+    verify_peer(control, launcher_pid)
     reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
     with FileIO(reader, "rb") as source:
         try:

@@ -37,7 +37,8 @@ def supervised_hub():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         address = root / "headers.sock"
-        brain = ServiceConfig("brain", [sys.executable, str(Path(__file__).with_name("notice_process.py"))])
+        python = os.environ["NOTICE_SESSION_PYTHON"] if os.getenv("NOTICE_JOB") == "session" else sys.executable
+        brain = ServiceConfig("brain", [python, str(Path(__file__).with_name("notice_process.py"))])
         supervisor = Supervisor(
             AppConfig([brain], root), lambda *_: None, lambda *_: None, {"NOTICE_HEADERS": str(address)}
         )
@@ -79,7 +80,7 @@ def main():
     parser.add_argument("--process", action="store_true", help="use a separate hub and evidence pipe")
     parser.add_argument(
         "--reuse",
-        choices=("overlap", "vanish", "owner", "restored"),
+        choices=("overlap", "vanish", "owner", "restored", "session"),
         help="keep one hub and stage connection across notices",
     )
     args = parser.parse_args()
@@ -618,6 +619,7 @@ def main():
                 link = StageLink(Path(socket_path), token, messages.put, lambda _: None)
                 link.start()
             step("armed")
+            cid = kind
             deadline = deadline_us / 1_000_000 if args.commit else time.monotonic() + 1
             sample = None
 
@@ -627,7 +629,7 @@ def main():
                     and stage._notice_active()
                     and stage._sampling_notice is sample
                     and sample == stage._notice_sample()
-                    and kind in stage.state.live
+                    and cid in stage.state.live
                     and not window.menu.get_mapped()
                     and not window.is_suspended()
                 )
@@ -652,10 +654,10 @@ def main():
                 stage.show(message)
                 wait_for(lambda: events)
                 ack = message["data"]["ack"]
-                assert events.pop()[:3] == (kind, ack, True) and not events
+                assert events.pop()[:3] == (cid, ack, True) and not events
                 sample = stage._sampling_notice
                 assert current()
-                print("check", number, *([ack] if args.process else []), flush=True)
+                print("check", number, *([cid, ack] if args.process else []), flush=True)
                 assert select.select([sys.stdin], [], [], 0.5)[0]
 
             def accept():
@@ -695,34 +697,48 @@ def main():
                 print("final", kind, case, int(outcome == "recorded"), flush=True)
 
             if args.process:
-                wait_for(lambda: not messages.empty())
-                message = messages.get_nowait()
+                session = args.reuse == "session"
+                while True:
+                    wait_for(lambda: not messages.empty())
+                    message = messages.get_nowait()
+                    if not session or message.get("data", {}).get("ack"):
+                        break
+                    assert (
+                        message["type"] == "dismiss"
+                        or message["data"].get("variant") == "working"
+                        or message["kind"] == "tryon"
+                    )
                 ack = message["data"]["ack"]
-                card["data"]["ack"] = ack
-                assert message == dict(card, type="card", v=1)
+                if session:
+                    cid = message["id"]
+                    assert message["private"] and message["kind"] == kind
+                    assert message["data"]["sending" if kind == "tryon" else "saving"] == (kind == "tryon")
+                else:
+                    card["data"]["ack"] = ack
+                    assert message == dict(card, type="card", v=1)
                 paint(message)
                 assert accept() and current()
                 commit(True)
-                assert link.send_shown(kind, ack)
+                assert link.send_shown(cid, ack)
                 print("sent", flush=True)
                 step("seen")
                 interrupt()
                 print("resume", flush=True)
                 expected = (
-                    case not in ("late", "cancel", "replace"),
+                    session or case not in ("late", "cancel", "replace"),
                     case not in ("peer", "vanish", "owner"),
                     case in ("overlap", "lost"),
                     case == "fresh",
                 )
                 result = step("result " + " ".join(str(int(flag)) for flag in expected))
-                print("process", kind, case, result, flush=True)
+                print("session" if session else "process", kind, case, result, flush=True)
                 if case != "late":
                     assert current() and time.monotonic() < deadline
                 if args.reuse and case != "fresh":
                     # Leave GTK on the old view until the hub has decided.
                     wait_for(lambda: not messages.empty())
                     change = messages.get_nowait()
-                    assert change["id"] == kind
+                    assert change["id"] == cid
                     if case == "replace":
                         assert change["type"] == "card" and change["data"] == {"text": "New"}
                     else:
@@ -795,7 +811,9 @@ def main():
         )
         if args.job:
             cases = ("fresh", "missing", "late", "overlap")
-        if args.reuse:
+        if args.reuse == "session":
+            cases = ("fresh", "missing", "stale", "late", "lost", "overlap", "fresh", "vanish")
+        elif args.reuse:
             # Losing the bus name ends a launch. Overlap retires just one job.
             ending = ("fresh", args.reuse) if args.reuse != "overlap" else ("overlap", "fresh")
             cases = ("fresh", "cancel", "missing", "replace", "late", "stale", *ending)

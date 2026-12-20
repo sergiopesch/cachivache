@@ -201,7 +201,7 @@ function startHub(script, name, number, deadline, kind, supervisor) {
             return JSON.stringify([stage, token]);
         },
         receive,
-        matches: ack => identity === JSON.stringify([kind, kind, ack]),
+        matches: (cid, ack) => identity === JSON.stringify([cid, kind, ack]),
         async next(serial, until, fault) {
             header(JSON.stringify([serial, until, fault]));
             await receive(serial);
@@ -258,9 +258,10 @@ export async function run() {
     if (delivery && !['camera', 'tryon'].includes(delivery))
         throw new Error('Expected camera or tryon');
     const trial = GLib.getenv('NOTICE_JOB');
+    const session = trial === 'session';
     const loss = trial === 'loss';
     const changeOwner = trial === 'restored' || trial === 'owner';
-    const reuse = loss || changeOwner || trial === 'reuse';
+    const reuse = session || loss || changeOwner || trial === 'reuse';
     const separate = reuse || trial === 'process';
     const job = separate || trial === '1';
     const commit = job || GLib.getenv('NOTICE_COMMIT') === '1';
@@ -278,7 +279,7 @@ export async function run() {
     if (separate)
         args.push('--process');
     if (reuse)
-        args.push('--reuse', loss ? 'vanish' : changeOwner ? trial : 'overlap');
+        args.push('--reuse', loss ? 'vanish' : session || changeOwner ? trial : 'overlap');
     const confirmed = [];
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), ...args],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
@@ -311,7 +312,7 @@ export async function run() {
     try {
         // A second connection lets Shell relinquish its original unique name
         // for this hub while keeping the private test controls available.
-        if (loss || changeOwner) {
+        if (session || loss || changeOwner) {
             launcher = Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
                 Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION,
                 null, null);
@@ -358,7 +359,7 @@ export async function run() {
                 step('ok');
                 continue;
             }
-            const painted = separate && /^check ([1-9][0-9]*) ([0-9a-f]{16})$/.exec(command);
+            const painted = separate && /^check ([1-9][0-9]*) ([A-Za-z0-9_-]{1,64}) ([0-9a-f]{16})$/.exec(command);
             const probe = (guard || delivery) &&
                 /^(watch|check|drop|stale) ([1-9][0-9]*)(?: ([1-9][0-9]*))?(?: (fresh|missing|late|overlap|peer|stale|lost|cancel|replace|vanish|owner|restored))?$/.exec(painted ? `check ${painted[1]}` : command);
             const finish = commit && /^commit ([1-9][0-9]*)$/.exec(command);
@@ -496,11 +497,11 @@ export async function run() {
                     if (action !== 'check' || pending?.id !== id || pending.sent || !pending.watch.valid())
                         throw new Error('Expected a clear, unused notice');
                     if (pending.hub) {
-                        if (!painted || !pending.hub.matches(painted[2])) {
+                        if (!painted || !pending.hub.matches(painted[2], painted[3])) {
                             pending.hub.close();
                             throw new Error('Notice writer belongs to another publication');
                         }
-                        pending.ack = painted[2];
+                        pending.ack = painted[3];
                     }
                     pending.sent = true;
                     reply(`clear ${id}`);

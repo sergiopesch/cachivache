@@ -27,7 +27,9 @@ def wait_for(condition):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--minimise", action="store_true", help="run with the private Shell automation script")
+    mode.add_argument(
+        "--minimise", action="store_true", help="test minimisation and full cover with the private Shell script"
+    )
     mode.add_argument("--switch", choices=("tray", "button"), help="open quiet notices from the Status page")
     mode.add_argument("--redraw", choices=("tray", "button"), help="time confirmations on a settled desktop")
     mode.add_argument("--first-switch", choices=("tray", "button"), help="time the first switch without interruption")
@@ -284,6 +286,7 @@ def main():
     def delayed_check(kind, data, change):
         # Interrupt a real disclosure either side of its WebKit reply.
         nonlocal delay_reply
+        hidden = change in ("minimise", "cover")
         window.set_default_size(480, 680)
         wait_for(lambda: window.get_height() > 500)
         if kind == "camera":
@@ -304,13 +307,13 @@ def main():
         wait_for(lambda: delayed)
         delay_reply = False
         assert stage.view.get_height() > 500 and not events
-        if change == "minimise":
+        if hidden:
             if kind == "camera":
                 # Let pending WebKit draws drain. With a surface-only
-                # redraw, GTK can keep ticking even while minimised.
+                # redraw, GTK can keep ticking even while hidden.
                 settle = time.monotonic() + 0.6
                 wait_for(lambda: time.monotonic() >= settle)
-            print("minimise", flush=True)
+            print(change, flush=True)
             assert input() == "ok"
         elif change in ("reopen", "both"):
             select_results(False)
@@ -332,7 +335,7 @@ def main():
                 select_results(False)
                 assert stage._confirmation is None
                 select_results(True)
-        if change == "minimise":
+        if hidden:
             # Give GTK time to expire any pending confirmation. Check for
             # a late callback again after Shell restores the same view.
             deadline = time.monotonic() + 1.2
@@ -340,7 +343,7 @@ def main():
             assert getattr(stage, "_confirmation", None) is None
             print("restore", flush=True)
             assert input() == "ok"
-        if change in ("minimise", "leave", "replace"):
+        if hidden or change in ("leave", "replace"):
             stage.show(dict(notice, id=kind, kind=kind, title=kind, data=dict(data, ack="fresh")))
             wait_for(lambda: any(event[1] == "fresh" for event in events))
             assert events.pop()[0:3] == (kind, "fresh", True)
@@ -350,8 +353,9 @@ def main():
         dismiss(kind)
 
     if args.minimise:
-        for kind, data in trials:
-            delayed_check(kind, data, "minimise")
+        for change in ("minimise", "cover"):
+            for kind, data in trials:
+                delayed_check(kind, data, change)
     if args.switch:
         for change in ("reopen", "resize", "both", "leave", "replace"):
             for kind, data in trials:

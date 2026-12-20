@@ -2,7 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {sleep} from 'resource:///org/gnome/shell/ui/scripting.js';
+import {createTestWindow, destroyTestWindows, sleep, waitTestWindows} from 'resource:///org/gnome/shell/ui/scripting.js';
 
 async function waitFor(condition) {
     for (let i = 0; i < 100; i++) {
@@ -11,6 +11,37 @@ async function waitFor(condition) {
         await sleep(25);
     }
     throw new Error('Window did not reach the expected state');
+}
+
+async function coverResults(actor) {
+    await createTestWindow({maximized: true, alpha: false});
+    await waitTestWindows();
+    const helper = global.get_window_actors().find(a =>
+        a.get_meta_window().get_wm_class() === 'org.gnome.Shell.PerfHelper');
+    if (!helper)
+        throw new Error('Missing opaque test window');
+    const top = helper.get_meta_window();
+    const results = actor.get_meta_window();
+    function covered() {
+        return actor.visible && !results.minimized && helper.visible &&
+            helper.opacity === 255 && helper.scale_x === 1 && helper.scale_y === 1 &&
+            top.has_focus() && global.display.sort_windows_by_stacking([results, top])[1] === top &&
+            top.get_frame_rect().contains_rect(results.get_frame_rect());
+    }
+
+    await waitFor(covered);
+    // Observe the compositor without scheduling frames for the covered client.
+    let stayedCovered = true;
+    const id = global.stage.connect('after-paint', () => {
+        stayedCovered &&= covered();
+    });
+    return async () => {
+        global.stage.disconnect(id);
+        if (!stayedCovered || !covered())
+            throw new Error('Results did not stay fully covered');
+        await destroyTestWindows();
+        await waitFor(() => !global.get_window_actors().includes(helper));
+    };
 }
 
 export async function run() {
@@ -23,14 +54,15 @@ export async function run() {
     const child = Gio.Subprocess.new(['/usr/bin/python3', fixture.get_path(), '--minimise'],
         Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
     const input = new Gio.DataInputStream({base_stream: child.get_stdout_pipe()});
-    let hidden = 0, restored = 0;
+    let uncover;
+    let hidden = 0, covered = 0, restored = 0;
     try {
         for (;;) {
             const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
             if (line === null)
                 break;
             const command = new TextDecoder().decode(line);
-            if (command !== 'minimise' && command !== 'restore') {
+            if (!['minimise', 'cover', 'restore'].includes(command)) {
                 print(command);
                 continue;
             }
@@ -44,19 +76,27 @@ export async function run() {
                 win.minimize();
                 await waitFor(() => win.minimized && !actor.visible);
                 hidden++;
+            } else if (command === 'cover') {
+                uncover = await coverResults(actor);
+                covered++;
             } else {
-                if (!win.minimized || actor.visible)
-                    throw new Error('Results restored itself');
-                win.unminimize();
-                await waitFor(() => !win.minimized && actor.visible);
+                if (uncover) {
+                    await uncover();
+                    uncover = null;
+                } else {
+                    if (!win.minimized || actor.visible)
+                        throw new Error('Results restored itself');
+                    win.unminimize();
+                    await waitFor(() => !win.minimized && actor.visible);
+                }
                 restored++;
             }
             child.get_stdin_pipe().write_all(new TextEncoder().encode('ok\n'), null);
         }
         await child.wait_check_async(null);
-        if (hidden !== 2 || restored !== 2)
+        if (hidden !== 2 || covered !== 2 || restored !== 4)
             throw new Error('Missing window transitions');
-        print('Minimised notice checks passed');
+        print('Minimised and covered notice checks passed');
     } finally {
         child.get_stdin_pipe().close(null);
     }

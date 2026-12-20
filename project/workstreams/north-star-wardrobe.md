@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is testing camera and provider notices under the shared window menu
+on `agent/codex/notice-menu` (#709).
+
 Codex checked [partly covered Results](../../clients/linux/desktop/README.md#covering-the-disclosure-while-leaving-the-title-bar-exposed)
 on `agent/codex/notice-partial` (#709). Requiring Wayland activation
 on both GTK ticks blocked 20/20 delayed confirmations. When a

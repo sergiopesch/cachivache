@@ -403,6 +403,47 @@ layout on an already running desktop.
 All 80 tall notices confirmed. No clipped notices confirmed or replied
 at the wrong height. Eleven WebKit shutdowns logged a closed bus.
 
+#### Interrupted visibility checks
+
+Run `--switch button` and `--switch tray` as above. Each run holds
+six real WebKit replies from a tall view. Before delivering each
+reply the fixture returns to Status and reopens Results at the same
+size (`reopen`), shrinks Results in place (`resize`), or does both
+(`both`). Each `interrupted` line should end in zero. The try-on
+notice waits for its first layout. The camera notice replaces an
+answer in an already open view.
+
+Leaving Results after sampling starts cancels confirmation for that
+update. A reply also cannot confirm if the view's width or height
+differs from when the host requested the checks. The host still
+records paint time. Leaving before layout allows the same notice
+to start its checks on the next visit.
+
+On private GNOME 48.7 at 1366 × 960 with software rendering, the
+desktop package from 3f5c0a4a confirmed all 12 delayed replies.
+The fix confirmed none. For the baseline, count all replies by
+clearing the events after each `interrupted` line in place of the
+zero-event assertion. The normal pairs still confirmed 40/40 tall
+and 0/40 short notices per revision.
+
+The table uses the 20 tall `resize` lines per control and revision,
+from switching to the paint reply in ms, median / nearest-rank p95.
+Run the button first with the old package then the fix, and reverse
+that order for the tray. The offline suite ran alongside part of
+this check. The timings show no consistent speedup.
+
+| Control | Before | After |
+| --- | --- | --- |
+| Results button | 51.32 / 63.62 | 53.33 / 65.11 |
+| Tray action | 73.81 / 89.88 | 49.00 / 62.62 |
+
+In a separate `--first-switch` experiment on the same desktop setup,
+removing the outer shadows from the provider card reduced median
+time after layout by 1.4 ms (button) and 0.6 ms (tray). Total p95
+rose from 85.61 to 94.02 ms and 78.42 to 86.18 ms respectively.
+Each control used one warm-up and 20 pairs of fresh app processes
+on a running Shell, alternating revision order. We kept the shadows.
+
 ### Status window check
 
 The Linux CI job runs this check in both normal and high contrast on

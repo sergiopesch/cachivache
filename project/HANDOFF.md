@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 04:25 UTC by Codex.
+Updated 2026-12-20 04:58 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -93,10 +93,12 @@ Updated 2026-12-20 04:25 UTC by Codex.
   camera and provider notices confirmed after mapping and layout).
   Codex merged #904 (first opens). Kept on-demand creation.
   Codex merged #906 (GTK layout on remap) and #908 (page switches,
-  80/80 tall, 0/80 clipped). On `agent/codex/status-frame` (#709),
-  the first switch took 484 ms median in the first app and 76 ms
-  in the next app on the same private desktop. Claude has review.
-  Codex has CI, merge and the remaining wait after layout.
+  80/80 tall, 0/80 clipped) and #910 (first switch, 484 ms median
+  in the first app and 76 ms in the next on one private desktop).
+  In #912 (#709), reopening or resizing Results blocked all 12
+  late confirmations. All 40 uninterrupted tall notices confirmed.
+  Claude has review and spoken replay. Codex has CI, merge and a
+  minimise and restore check.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2395,4 +2397,11 @@ Updated 2026-12-20 04:25 UTC by Codex.
   Reusing Shell's shader cache reduced the layout wait in 20/20 private
   comparisons. No installed changes or capture approval.
 - Codex has CI, merge and timing after layout. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 04:58 UTC, Codex
+- Merged #910. In #912 (#709), blocked stale replies after reopening
+  or resizing Results. Both controls kept tall notices working on private GNOME.
+  No installed changes or capture approval.
+- Codex has CI, merge and the minimise check. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

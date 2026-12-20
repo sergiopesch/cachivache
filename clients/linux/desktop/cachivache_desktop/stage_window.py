@@ -81,8 +81,9 @@ class StageWindow:
         self.view.connect("web-process-terminated", self._terminated)
         self.view.connect("load-changed", self._load_changed)
         self._mapping = None
+        self._sampling_notice = None
         self.view.connect("map", self._watch_mapping)
-        self.view.connect("unmap", self._forget_mapping)
+        self.view.connect("unmap", self._unmapped)
 
         self.window = Gtk.ApplicationWindow(application=app, title="Cachivache")
         self.window.set_default_size(960, 600)
@@ -109,7 +110,7 @@ class StageWindow:
         self.view.disconnect_by_func(self._terminated)
         self.view.disconnect_by_func(self._load_changed)
         self.view.disconnect_by_func(self._watch_mapping)
-        self.view.disconnect_by_func(self._forget_mapping)
+        self.view.disconnect_by_func(self._unmapped)
         self._forget_mapping()
         self.window.disconnect_by_func(self._close_request)
         self.window.destroy()
@@ -172,10 +173,22 @@ class StageWindow:
         # Unmap, Stop or a replacement can retire the notice while we wait.
         seq = self.state.pending_notice
         if seq is not None and self._mapped():
+            self._sampling_notice = self._notice_geometry()
             script = f"window.cachivacheStage?.startNoticePaint({seq})"
             self.view.evaluate_javascript(script, -1, None, None, None, None, None)
 
-    def _forget_mapping(self, *_):
+    def _notice_geometry(self):
+        return self.state.paint_seq, self.view.get_width(), self.view.get_height()
+
+    def _unmapped(self, _view):
+        self._forget_mapping()
+        # A reply from this view can arrive after Results reopens at a
+        # different size. Notices still waiting for layout can start then.
+        if self._sampling_notice is not None:
+            self.state.interrupt_notice(self._sampling_notice[0])
+            self._sampling_notice = None
+
+    def _forget_mapping(self):
         if self._mapping is not None:
             source, handler = self._mapping
             self._mapping = None
@@ -206,12 +219,14 @@ class StageWindow:
             what = effect[0]
             if what == "run":
                 msg = effect[1]
-                wait = (
+                notice = (
                     msg.get("kind") in ("camera", "tryon")
                     and self.state.pending_notice is not None
                     and msg.get("paint_seq") == self.state.paint_seq
-                    and (self._mapping is not None or not self._mapped())
                 )
+                wait = notice and (self._mapping is not None or not self._mapped())
+                if notice and not wait:
+                    self._sampling_notice = self._notice_geometry()
                 script = receive_script(msg, wait_for_map=wait)
                 self.view.evaluate_javascript(script, -1, None, None, None, None, None)
             elif what in ("present", "hide", "results"):
@@ -246,7 +261,9 @@ class StageWindow:
                     f"stage: card {effect[1]} {effect[2]} painted in {elapsed:.0f} ms{timing}{suffix}", file=sys.stderr
                 )
             elif what == "disclosed" and self.on_shown is not None:
-                if self._mapped():
+                # The window can also shrink without unmapping while
+                # the reply is in transit. A stale check cannot confirm.
+                if self._mapped() and (self.on_results is None or self._sampling_notice == self._notice_geometry()):
                     self.on_shown(effect[1], effect[2])
             elif what == "working_latency":
                 print(f"stage: working card acceptance to paint {effect[1] * 1000:.1f} ms", file=sys.stderr)

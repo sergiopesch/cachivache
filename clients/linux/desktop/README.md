@@ -71,6 +71,11 @@ Results becomes active. Cachivache never asks for focus or extends
 the wait. You have up to 30 seconds for camera instructions or a
 provider notice, less if the task expires sooner.
 
+Close the **Menu** in the title bar to see the whole notice. If a
+request arrived with the menu open, the checks start after it closes,
+within the same deadline. Opening the menu during a check interrupts
+it. Dismiss the notice and repeat the request in that case.
+
 Keep Results active and visible during the checks. Even a window
 with just its title bar showing can get frames. Both GTK ticks must
 see Results as active. If the final check fails or stalls for a
@@ -620,6 +625,40 @@ comparison, use its `stage_window.py`, omit the title assertions and
 record the event counts without requiring a confirmation. Deferring
 the first samples lets the current notice proceed after activation.
 A delayed reply to an interrupted check still cannot confirm.
+
+#### Opening the app menu over Results
+
+Add `--menu` to the Python invocation in the
+[private Wayland command](#notice-visibility-on-wayland). Repeat with
+`GSK_RENDERER=gl`. Look for `Menu checks passed` and zero confirmations
+in each `interrupted` and `under menu` line. The fixture opens the
+shared window’s real GTK menu without selecting an action. The window
+stays active. On this 480 × 680 layout the menu can overlap both the
+camera instructions and the provider line.
+
+A menu that opens and closes during a check leaves focus and size
+unchanged. The host records each opening so a delayed reply cannot
+pass after the menu closes. A notice that has yet to take its first
+sample waits for the menu to unmap, then checks layout and focus
+again. This applies even if the window is wide enough to show all the
+text beside the menu. It cannot detect arbitrary external overlays.
+
+On private GNOME 48.7 with software rendering, five runs per build and
+renderer (two at scale 1, three at scale 2) gave these counts across
+both notice types. For the baseline use the host from 72716e6a with
+the menu exposed to the fixture. Record and clear unexpected events
+and skip the new wait assertions in that disposable copy.
+
+| When the menu opened | Confirmations on 72716e6a | With the menu check |
+| --- | --- | --- |
+| Before delivery, still open at 1.2 s | 40/40 | 0/40 |
+| Before the delayed WebKit reply, still open | 20/20 | 0/20 |
+| Opened and closed before the delayed reply | 20/20 | 0/20 |
+| After the reply, before GTK confirmed | 20/20 | 0/20 |
+
+With the check, closing the menu let all 20 waiting notices confirm
+once. All 20 withdrawn notices stayed silent. All 60 fresh notices
+after interruptions confirmed.
 
 #### Timing the notice redraw
 

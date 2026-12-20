@@ -58,9 +58,11 @@ For a live try-on, open **Results** within 30 seconds (or the remaining
 task time, if shorter). Your photo stays local until the provider notice
 has appeared in the visible window. Dismiss before that or let the
 request expire to cancel the upload. When Results opens, the desktop
-waits for the window to map and the page to have a size. WebKit then
-checks the whole provider line or camera instructions on two consecutive
-animation frames. The desktop checks the window again before confirming.
+waits for the window to map and GTK to lay out the view at its current
+size. A reopened window can still have its previous dimensions until
+that point. WebKit checks the whole provider line or camera instructions
+on two consecutive animation frames. The desktop checks the window
+again before confirming.
 Reading the heading alone cannot confirm either notice.
 
 This applies to cards received by the desktop renderer. It does not
@@ -228,14 +230,14 @@ and clipping too. Expect 80 lines starting with `first` and 80 successful
 
 - `ready_us` measures stage construction through page load.
 - `map_us` starts when GTK submits the requested card and ends when
-  GTK can start the visibility checks on a mapped surface.
+  GTK sees the mapped view and native surface.
 - `after_map_us` runs from that point through the confirmation callback.
-  It includes any wait for a usable viewport.
+  It includes layout and any wait for a usable viewport.
 - `total_us` covers both intervals and excludes setup. All four use
   the host monotonic clock. The fixture checks software callbacks only.
 
-On 20 Dec 2026 all 80 pairs of notices confirmed in one private
-GNOME 48.7 session with software rendering. No withdrawn or clipped
+Before the layout change on 20 Dec 2026, all 80 pairs confirmed
+in one private GNOME 48.7 session with software rendering. No withdrawn or clipped
 notice confirmed. Each row gives median / nearest-rank p95 in ms
 for 20 fresh apps. The first app ran while Shell was starting.
 
@@ -259,8 +261,43 @@ first opens waited for a nonzero viewport. The wait was 22.5 / 27 ms
 on demand and 15 / 29 ms prepared (median / p95). From resize to the
 first callback took 0 / 1 ms in both groups at millisecond precision.
 This run shared CPU with the offline suite. Use it to locate the wait,
-and use the isolated runs above for the comparison. Check when GTK
-allocates the WebView next. Leave both visibility samples in place.
+and use the isolated runs above for the comparison.
+
+#### Reopening at a different height
+
+A mapped WebView can still have its last allocation. In the private
+Wayland command above, append `--resize direct` to the Python invocation.
+Repeat with `--resize late`. In the direct test the requested notice
+opens Results. In the late test an answer opens Results and the main
+loop delivers the notice immediately after mapping. Only the answer
+carries a request to open the window in that case.
+
+Each test alternates 20 tall (480 × 680) and 20 short (480 × 235)
+windows, changing the default size while hidden. The two kinds trade
+places each round. Expect 20 tall confirmations, zero short confirmations
+and zero replies at the wrong height. The `resize` lines give the notice,
+requested size, actual view height and microseconds through processing
+the paint reply, including cases that correctly withheld confirmation.
+The test also checks withdrawal and a clipped replacement.
+
+We ran four rounds per mode and revision on private GNOME 48.7 with a
+1366 × 960 software display. Use this fixture with the desktop package
+from e01bec9e for the baseline. Alternate which revision goes first.
+Some rounds shared CPU with the offline suite. Times are median /
+nearest-rank p95 in ms across all 160 replies per row, from submitting
+the notice (direct) or initial answer (late).
+
+| Mode | GTK waits for layout | Tall confirmed | Short confirmed | Wrong height | Reply time (ms) |
+| --- | --- | --- | --- | --- | --- |
+| Direct | No | 40/80 | 3/80 | 3 | 40.01 / 137.12 |
+| Direct | Yes | 80/80 | 0/80 | 0 | 53.97 / 176.31 |
+| Late | No | 8/80 | 4/80 | 8 | 45.19 / 117.22 |
+| Late | Yes | 80/80 | 0/80 | 0 | 57.71 / 136.79 |
+
+Waiting for layout costs about one frame at the median. All seven
+unexpected confirmations were synthetic camera notices. A reply can
+reach GTK after the height has changed even if WebKit sampled the old
+size. Keep both visibility checks and the final native mapping check.
 
 ### Status window check
 

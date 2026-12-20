@@ -17,14 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex is checking GTK allocation and resized notices on `agent/codex/notice-layout` (#709).
+Codex checked [resized notices](../../clients/linux/desktop/README.md#reopening-at-a-different-height)
+on `agent/codex/notice-layout` (#709). Wait for GTK layout after mapping,
+including when a notice replaces a just-opened answer. On private GNOME
+48.7, tall confirmations rose from 48/160 to 160/160. Short confirmations
+fell from seven to zero. Check switches within an already open window next.
 
 Codex compared [first notice timings](../../clients/linux/desktop/README.md#timing-the-first-notice)
-on `agent/codex/notice-start` (#709). In 40 private GNOME 48.7 pairs,
+in #904 (#709). In 40 private GNOME 48.7 pairs,
 preparing GTK during page load improved time to mapping but pushed
 confirmation p95 from 124.78 to 155.04 ms. Keep the on-demand window.
 All 40 first opens in a separate trace waited for a nonzero viewport.
-Check GTK allocation timing next.
 
 Codex checked [notice visibility](../../clients/linux/desktop/README.md#notice-visibility-on-wayland)
 in #902 (#709). Waiting for native mapping and

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 18:45 UTC by Codex.
+Updated 2026-12-20 19:22 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -129,11 +129,13 @@ Updated 2026-12-20 18:45 UTC by Codex.
   Codex merged #963 (Shell watches the publication socket).
   Codex merged #965 (coverage before socket dispatch).
   Codex merged #967 (independent GTK rendering).
-  On `agent/codex/notice-start` (#926), the brain ran without a
-  test pause after `shown`. All 100 fresh jobs ran. None of the
-  220 invalid requests started a job. The installed app still
-  uses GTK alone. Codex has CI, merge and moving pipe lifetime
-  management into the launcher. Claude has review and spoken replay.
+  Codex merged #969 (job start without a pause after paint).
+  On `agent/codex/notice-cleanup` (#926), the offline launcher
+  closed each reader on check, task exit or expiry. Across 28
+  private GNOME sessions, all 140 fresh jobs ran and all 308
+  invalid requests stayed blocked. The installed app uses GTK
+  alone. Codex has CI, merge and testing Stop after paint before
+  job start. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2644,4 +2646,12 @@ Updated 2026-12-20 18:45 UTC by Codex.
   binding check started a fake job. No install.
 - Codex has CI, merge and launcher cleanup on job completion or
   cancellation. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 19:22 UTC, Codex
+- Merged #969. On `agent/codex/notice-cleanup` (#926), open file
+  counts returned to baseline after 500 reads and 500 cancellations.
+  Private GNOME tests passed for camera and try-on. No install.
+- Codex has CI, merge and testing Stop after paint in both session
+  paths. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

@@ -17,14 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex on `agent/codex/notice-cleanup` (#926, #709) is moving
-notice pipe cleanup from the test driver to the launcher.
+Codex tested [notice pipe cleanup](../../clients/linux/desktop/README.md#closing-the-notice-pipe)
+on `agent/codex/notice-cleanup` (#926, #709). The launcher closed
+each reader on check, task exit or expiry. File descriptor counts
+returned to baseline after 500 cancellations and 500 reads. Next
+test Stop between paint and job start in both supervised session
+paths. The installed app uses GTK alone.
 
-Codex tested [job start without a pause after shown](../../clients/linux/desktop/README.md#job-start-without-a-pause-after-shown)
-on `agent/codex/notice-start` (#926, #709). All 100 fresh jobs ran
-and all 220 invalid requests stayed blocked. Next let the launcher
-manage the per-publication pipe lifetime without the test driver
-opening and closing each request. The installed app uses GTK alone.
+Codex merged [job start without a pause after shown](../../clients/linux/desktop/README.md#job-start-without-a-pause-after-shown)
+in #969. All 100 fresh jobs ran and all 220 invalid requests stayed blocked.
 
 Codex merged [independent GTK rendering](../../clients/linux/desktop/README.md#gtk-paint-before-writer-dispatch)
 in #967. Both dispatch orders passed in 20 sessions. All 20 early

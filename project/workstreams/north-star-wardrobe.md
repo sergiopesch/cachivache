@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex is checking interruption during notice delivery on
+`agent/codex/notice-return` (#926, #709).
+
 Codex tested [a final Shell check](../../clients/linux/desktop/README.md#rechecking-a-queued-notice-with-shell)
 on `agent/codex/notice-withdraw` (#926, #709). Even without a
 withdrawal signal to GTK, the fixture rejected 40 hidden callbacks

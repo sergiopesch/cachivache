@@ -969,8 +969,9 @@ test cannot detect coverage after the final poll (#926).
 #### Repeating notices on one hub
 
 Repeat the [separate hub test](#checking-a-notice-in-a-separate-hub-process)
-with `NOTICE_JOB=reuse`, `NOTICE_JOB=loss` and `NOTICE_JOB=owner`. Each run keeps
-one hub process, stage connection and card ID for eight updates.
+with `NOTICE_JOB=reuse`, `NOTICE_JOB=loss`, `NOTICE_JOB=owner` and
+`NOTICE_JOB=restored`. Each run keeps one hub process, stage
+connection and card ID for eight updates.
 Check for eight `process` lines and `Notice delivery checks passed`.
 
 After GTK sends `shown`, the hub cancels one request and replaces
@@ -982,8 +983,8 @@ those bytes still unread before it handles the next header.
 
 ##### One pipe per notice
 
-In all four modes Shell connects to a temporary
-Unix socket before giving GTK the stage address. Shell checks the
+In each mode Shell connects to a temporary Unix socket before
+giving GTK the stage address. Shell checks the
 hub PID. The hub unlinks the socket and checks the peer PID and
 user before each transfer. Only `process` uses the parent PID.
 [The hub](shell/notice_receipt.py) keeps a nonblocking reader and
@@ -994,7 +995,7 @@ Headers travel separately from job records.
 
 ##### Shell identity under the desktop supervisor
 
-In `reuse`, `loss` and `owner`, GTK starts the synthetic hub with
+For repeated notices GTK starts the synthetic hub with
 the desktop [supervisor](cachivache_desktop/services.py). The
 supervisor owns stdin and logs stdout, so Shell sends test headers
 over a second Unix socket in a temporary directory. GTK reports
@@ -1005,18 +1006,23 @@ of `org.gnome.Shell` on the private session bus, gets its PID and
 checks the owner again. Both sockets must belong to that process
 and the same user. The hub checks the original bus identities before
 each writer transfer and again after GTK's reply, before job start.
-A failed owner check retires the binding.
+The hub subscribes to `NameOwnerChanged` before the first lookup.
+A GDBus message filter records any change to a watched name even
+while the hub waits for GTK. The job checks this local state when
+consuming the receipt. A change or failed owner check retires the
+binding for good.
 
 | Private GNOME 48.7, Cairo and GL, scales 1 and 2 | Camera starts | Try-on starts |
 | --- | --- | --- |
-| Fresh at launch | 30/30 | 30/30 |
+| Fresh at launch | 40/40 | 40/40 |
 | Fresh after overlap (`reuse`) | 10/10 | 10/10 |
-| Fresh after stale evidence (`loss` and `owner`) | 20/20 | 20/20 |
-| Cancelled or replaced | 0/60 | 0/60 |
-| Missing, stale or expired | 0/90 | 0/90 |
+| Fresh after stale evidence (`loss`, `owner`, `restored`) | 30/30 | 30/30 |
+| Cancelled or replaced | 0/80 | 0/80 |
+| Missing, stale or expired | 0/120 | 0/120 |
 | Covered and uncovered (`reuse` only) | 0/10 | 0/10 |
 | Launcher name gone (`loss` only) | 0/10 | 0/10 |
 | New owner in the same process (`owner` only) | 0/10 | 0/10 |
+| Original owner back before job start (`restored` only) | 0/10 | 0/10 |
 
 In `reuse`, coverage closes only the seventh writer. Expect
 `overlap result 1 1 1 0` then `fresh result 1 1 0 1` on the same
@@ -1031,10 +1037,20 @@ writer stay open. The real Shell name stays in place and the hub
 checks both names. Expect `owner result 1 0 0 0`. A separate control
 that checked only the PID returned `1 1 0 1` for both notice kinds.
 
+##### Ownership changes between checks
+
+In `restored`, wait for the hub to verify the launcher and confirm
+a queued record. Shell transfers the private alias and takes it back.
+The hub verifies the original owner is back on the same bus before
+it tries to start the job. Expect `restored result 1 1 0 0`. The socket
+and owner checks passed and the writer stayed open, yet the intervening
+change invalidated the receipt. Omitting the local watch check in an
+isolated control returned `1 1 0 1` for both kinds.
+
 **Offline only.** The installed brain still lacks this channel.
-The test assumes the original Shell bus owner is trusted. Checks
-can miss an owner change that reverses between lookups or coverage
-after the last poll. Rebinding after loss remains open (#926).
+The test trusts the initial Shell owner. The watch can only act on
+events delivered before the local check. Coverage after the final
+poll and reconnecting after ownership loss remain open (#926).
 
 #### Out-of-order notice replies
 

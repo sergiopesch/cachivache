@@ -14,12 +14,15 @@ from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
-from shell.notice_owner import ShellOwner  # noqa: E402
+from shell.notice_owner import watch_shell  # noqa: E402
 from shell.notice_receipt import NoticeReceipt, job_reader, verify_peer  # noqa: E402
 
 
+ALIAS = "org.example.CachivacheTest.Shell"
+
+
 def lookup(bus, method, name):
-    return bus.call_sync(
+    reply = bus.call_sync(
         "org.freedesktop.DBus",
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
@@ -29,7 +32,8 @@ def lookup(bus, method, name):
         Gio.DBusCallFlags.NONE,
         500,
         None,
-    ).unpack()[0]
+    ).unpack()
+    return reply[0] if reply else None
 
 
 def read_header(headers):
@@ -38,7 +42,27 @@ def read_header(headers):
     return headers.readline()
 
 
-async def update(hub, owner, reader, matches, parent, headers, card, number, deadline, fault):
+class Launcher:
+    def __init__(self, bus, name, shell):
+        self.bus = bus
+        self.name = name
+        self.shell = shell
+        self.parent = os.getppid()
+        self.pid = shell.pid if shell else self.parent
+
+    def matches(self):
+        try:
+            pid = lookup(self.bus, "GetConnectionUnixProcessID", self.name)
+            return pid == self.pid and (self.shell is None or self.shell.current())
+        except GLib.Error:
+            return False
+
+    def bound(self):
+        # Local only. A change can arrive after matches() but before take_shown().
+        return os.getppid() == self.parent and (self.shell is None or self.shell.live())
+
+
+async def update(hub, owner, reader, launcher, headers, card, number, deadline, fault):
     kind, ack = card["id"], str(number)
     card = dict(card, data=dict(card["data"], ack=ack))
     seen = hub.expect_shown(kind, ack)
@@ -50,8 +74,8 @@ async def update(hub, owner, reader, matches, parent, headers, card, number, dea
     if await asyncio.to_thread(read_header, headers) != b"resume\n":
         raise RuntimeError("Expected a resume header")
     socket_ok = False
-    matched = await asyncio.to_thread(matches)
-    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
+    matched = await asyncio.to_thread(launcher.matches)
+    receipt = NoticeReceipt(reader, number, deadline, lambda: matched, launcher.bound, job=True)
 
     def check():
         nonlocal socket_ok
@@ -70,6 +94,14 @@ async def update(hub, owner, reader, matches, parent, headers, card, number, dea
     buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
     if fault in ("vanish", "owner"):
         assert events == [(reader.fileno(), select.POLLIN)] and not matched
+    if fault == "restored":
+        assert events == [(reader.fileno(), select.POLLIN)] and matched
+        print("checked", number, flush=True)
+        if await asyncio.to_thread(read_header, headers) != b"restored\n":
+            raise RuntimeError("Expected owner restoration")
+        # Fence delivery on this bus. Both point-in-time owner lookups still agree.
+        owner_now = await asyncio.to_thread(lookup, launcher.bus, "GetNameOwner", ALIAS)
+        assert owner_now == launcher.name
     started = await hub.take_shown(kind, seen, deadline)
     assert not await hub.take_shown(kind, seen, deadline)
     if socket_ok:
@@ -83,17 +115,9 @@ async def update(hub, owner, reader, matches, parent, headers, card, number, dea
 
 
 async def run(bus, headers, shell=None):
-    parent = os.getppid()
-    launcher = shell.pid if shell else parent
     name, number, deadline_us, kind, token, reuse = json.loads(read_header(headers))
     assert reuse == (shell is not None)
-
-    def matches():
-        try:
-            return lookup(bus, "GetConnectionUnixProcessID", name) == launcher and (shell is None or shell.current())
-        except GLib.Error:
-            return False
-
+    launcher = Launcher(bus, name, shell)
     hub = StageHub(token, require_notice_check=True)
     owner = object()
     data = (
@@ -120,9 +144,9 @@ async def run(bus, headers, shell=None):
                 fault = "fresh"
                 stage = None
                 while True:
-                    if shell and not await asyncio.to_thread(matches):
+                    if shell and not await asyncio.to_thread(launcher.matches):
                         raise PermissionError("Shell changed before notice")
-                    with job_reader(control, launcher) as reader:
+                    with job_reader(control, launcher.pid) as reader:
                         print("writer", number, flush=True)
                         if stage is None:
                             while not hub.stages:
@@ -130,7 +154,7 @@ async def run(bus, headers, shell=None):
                             (stage,) = hub.stages
                         assert stage in hub.stages
                         await update(
-                            hub, owner, reader, matches, parent, headers, card, number, deadline_us / 1_000_000, fault
+                            hub, owner, reader, launcher, headers, card, number, deadline_us / 1_000_000, fault
                         )
                     if not reuse:
                         return
@@ -152,8 +176,12 @@ def supervised(bus, address):
             raise OSError("Shell lookup failed") from exc
 
     # Keep checking the real Shell name even while replacing a private alias.
-    extra = ("org.example.CachivacheTest.Shell",) if os.getenv("NOTICE_JOB") == "owner" else ()
-    shell = ShellOwner(query, *extra)
+    extra = (ALIAS,) if os.getenv("NOTICE_JOB") in ("owner", "restored") else ()
+    with watch_shell(bus, query, *extra) as shell:
+        serve_supervised(bus, address, shell)
+
+
+def serve_supervised(bus, address, shell):
     assert shell.pid != os.getppid()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         temporary = address.with_suffix(".starting")

@@ -17,6 +17,10 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims page switches in a visible window on `agent/codex/notice-switch`
+(#709). Check when camera and provider notices can confirm across Status
+and Results, including dismissal before paint.
+
 Codex checked [resized notices](../../clients/linux/desktop/README.md#reopening-at-a-different-height)
 on `agent/codex/notice-layout` (#709). Wait for GTK layout after mapping,
 including when a notice replaces a just-opened answer. On private GNOME

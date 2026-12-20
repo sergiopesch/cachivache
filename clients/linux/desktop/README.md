@@ -469,9 +469,10 @@ from `gnome-shell` through `wait "$pid"` with the following.
     --automation-script="$PWD/clients/linux/desktop/tests/notice_minimise.mjs"
 ```
 
-Look for `Minimised notice checks passed`. Shell minimises only the
-fixture process's window. Hold the camera reply for another 600 ms
-before minimising so pending WebKit draws can finish. The try-on case
+Look for `Minimised and covered notice checks passed` after both
+checks. Shell minimises only the fixture process's window. The test
+holds the camera reply for another 600 ms before minimising so
+pending WebKit draws can finish. The try-on case
 still minimises immediately. GTK delivers the held reply once the actor
 is hidden. Shell checks that it stayed hidden for the test and then
 restores it. Only a fresh camera or try-on notice may confirm.
@@ -505,6 +506,32 @@ Two more cases in each `--switch` run leave Results (`leave`) or
 replace the notice (`replace`) after WebKit replies but before GTK
 confirms. Only the fresh token should succeed. Omit these cases
 when running the fixture against 89f200eb.
+
+#### Covering Results with another window
+
+The [minimise test](#minimising-results) also runs both notices behind
+an opaque, maximised GNOME performance helper window. Results stays
+mapped. Shell checks that the helper has focus, sits above Results at
+full opacity and scale, and contains the entire Results frame. It
+checks before releasing the delayed reply, after each Shell paint and
+before removing the helper. The test waits 1.2 seconds under cover,
+past the one-second confirmation deadline. Look for both
+`interrupted cover camera 0` and `interrupted cover tryon 0`. Each
+fresh notice must confirm once the helper is gone.
+
+We ran five sessions per build and renderer on private GNOME 48.7
+Wayland at 1366 × 960. Cairo and the default GL renderer both used
+software rendering. We ran twice with `GDK_SCALE=1` and three times with
+`GDK_SCALE=2`. To count stale replies in a disposable baseline, add
+`if hidden: events.clear()` after the `interrupted` print. With
+`stage_window.py` from 89f200eb, 20/20 late replies confirmed under
+cover. At 8f2e9b07, 0/20 confirmed and all 20 fresh notices succeeded.
+As controls, a 160 × 120 helper failed the initial check and making the
+helper transparent for 500 ms during the wait failed the paint check.
+
+This covers sustained, complete obstruction on that compositor. A
+partially covered window can still get frames. This test cannot tell
+whether a person saw the notice.
 
 #### Timing the notice redraw
 

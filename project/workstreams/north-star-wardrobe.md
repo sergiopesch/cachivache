@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex claims the covered Results check on `agent/codex/notice-cover`
+(#709). Test camera and provider replies behind an opaque window.
+
 Codex timed [notice redraws](../../clients/linux/desktop/README.md#timing-the-notice-redraw)
 on `agent/codex/notice-redraw` (#709). A surface redraw saved CPU
 on Cairo but confirmed 5/5 hidden camera notices on GL. Kept the

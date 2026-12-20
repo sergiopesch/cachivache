@@ -17,6 +17,9 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex on `agent/codex/notice-covered` (#926, #709) is testing notices
+already covered at publication in the supervised session.
+
 Codex tested [launcher recovery](../../clients/linux/desktop/README.md#recovering-from-launcher-disconnection)
 on `agent/codex/notice-rebind` (#926, #709). Losing the auxiliary
 connection after the PID check blocked both jobs even with the pipe

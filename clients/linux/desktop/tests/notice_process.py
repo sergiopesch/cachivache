@@ -1,53 +1,56 @@
-"""Synthetic updates in a separate hub process, launched by the private Shell."""
+"""Synthetic updates in a separate hub process, launched by Shell or the desktop supervisor."""
 
 import asyncio
 import json
 import os
 import select
-import signal
 import socket
 import sys
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from notice_job import StageHub  # noqa: E402
-from shell.notice_receipt import NoticeReceipt, job_reader  # noqa: E402
+from shell.notice_owner import ShellOwner  # noqa: E402
+from shell.notice_receipt import NoticeReceipt, job_reader, verify_peer  # noqa: E402
 
 
-def launcher_matches(name, pid):
-    try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        (owner,) = bus.call_sync(
-            "org.freedesktop.DBus",
-            "/org/freedesktop/DBus",
-            "org.freedesktop.DBus",
-            "GetConnectionUnixProcessID",
-            GLib.Variant("(s)", (name,)),
-            GLib.VariantType.new("(u)"),
-            Gio.DBusCallFlags.NONE,
-            500,
-            None,
-        ).unpack()
-        return owner == pid
-    except GLib.Error:
-        return False
+def lookup(bus, method, name):
+    return bus.call_sync(
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        method,
+        GLib.Variant("(s)", (name,)),
+        None,
+        Gio.DBusCallFlags.NONE,
+        500,
+        None,
+    ).unpack()[0]
 
 
-async def update(hub, owner, reader, name, parent, resume, card, number, deadline, fault):
+def read_header(headers):
+    if not select.select([headers], [], [], 5)[0]:
+        raise TimeoutError("Missing notice header")
+    return headers.readline()
+
+
+async def update(hub, owner, reader, matches, parent, headers, card, number, deadline, fault):
     kind, ack = card["id"], str(number)
     card = dict(card, data=dict(card["data"], ack=ack))
     seen = hub.expect_shown(kind, ack)
     delivered = await hub.publish(card, owner=owner)
     if delivered != 1 or not await seen:
         raise RuntimeError("Expected one confirmed update")
-    print("seen", int(signal.SIGUSR1), flush=True)
-    await resume.wait()  # scheduling barrier only, never visibility evidence
-    resume.clear()
+    print("seen", number, flush=True)
+    # A scheduling barrier only. No header can substitute for the job pipe.
+    if await asyncio.to_thread(read_header, headers) != b"resume\n":
+        raise RuntimeError("Expected a resume header")
     socket_ok = False
-    matched = await asyncio.to_thread(launcher_matches, name, parent)
+    matched = await asyncio.to_thread(matches)
     receipt = NoticeReceipt(reader, number, deadline, lambda: matched, lambda: os.getppid() == parent, job=True)
 
     def check():
@@ -65,7 +68,7 @@ async def update(hub, owner, reader, name, parent, resume, card, number, deadlin
     pipe.register(reader, select.POLLIN)
     events = pipe.poll(0)
     buffered_loss = events == [(reader.fileno(), select.POLLIN | select.POLLHUP)]
-    if fault == "vanish":
+    if fault in ("vanish", "owner"):
         assert events == [(reader.fileno(), select.POLLIN)] and not matched
     started = await hub.take_shown(kind, seen, deadline)
     assert not await hub.take_shown(kind, seen, deadline)
@@ -79,12 +82,18 @@ async def update(hub, owner, reader, name, parent, resume, card, number, deadlin
     print("result", int(socket_ok), int(matched), int(buffered_loss), int(started), flush=True)
 
 
-async def run():
-    # Private stdin carries only bootstrap and update headers, never evidence.
+async def run(bus, headers, shell=None):
     parent = os.getppid()
-    headers = sys.stdin.buffer.raw
-    name, number, deadline_us, kind, token, reuse = json.loads(headers.readline())
-    os.set_blocking(headers.fileno(), False)
+    launcher = shell.pid if shell else parent
+    name, number, deadline_us, kind, token, reuse = json.loads(read_header(headers))
+    assert reuse == (shell is not None)
+
+    def matches():
+        try:
+            return lookup(bus, "GetConnectionUnixProcessID", name) == launcher and (shell is None or shell.current())
+        except GLib.Error:
+            return False
+
     hub = StageHub(token, require_notice_check=True)
     owner = object()
     data = (
@@ -93,9 +102,7 @@ async def run():
         else dict(name="Jacket " * 25, provider="FASHN", sending=True)
     )
     card = dict(id=kind, kind=kind, title=kind, state="ready", private=True, actions=[], data=data)
-    resume = asyncio.Event()
     loop = asyncio.get_running_loop()
-    loop.add_signal_handler(signal.SIGUSR1, resume.set)
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "stage.sock"
         async with await hub.serve(path), asyncio.timeout(20 if reuse else 6):
@@ -113,7 +120,9 @@ async def run():
                 fault = "fresh"
                 stage = None
                 while True:
-                    with job_reader(control, parent) as reader:
+                    if shell and not await asyncio.to_thread(matches):
+                        raise PermissionError("Shell changed before notice")
+                    with job_reader(control, launcher) as reader:
                         print("writer", number, flush=True)
                         if stage is None:
                             while not hub.stages:
@@ -121,13 +130,11 @@ async def run():
                             (stage,) = hub.stages
                         assert stage in hub.stages
                         await update(
-                            hub, owner, reader, name, parent, resume, card, number, deadline_us / 1_000_000, fault
+                            hub, owner, reader, matches, parent, headers, card, number, deadline_us / 1_000_000, fault
                         )
                     if not reuse:
                         return
-                    if not (await asyncio.to_thread(select.select, [headers], [], [], 5))[0]:
-                        raise TimeoutError("Missing next notice")
-                    header = headers.readline()
+                    header = await asyncio.to_thread(read_header, headers)
                     if not header:
                         return
                     serial, deadline_us, fault = json.loads(header)
@@ -135,7 +142,39 @@ async def run():
                     number = serial
 
 
+def supervised(bus, address):
+    # The supervisor owns stdin and logs stdout. Keep fixture commands and
+    # launch credentials off both, on a separate connection straight to Shell.
+    def query(method, name):
+        try:
+            return lookup(bus, method, name)
+        except GLib.Error as exc:
+            raise OSError("Shell lookup failed") from exc
+
+    # Keep checking the real Shell name even while replacing a private alias.
+    extra = ("org.example.CachivacheTest.Shell",) if os.getenv("NOTICE_JOB") == "owner" else ()
+    shell = ShellOwner(query, *extra)
+    assert shell.pid != os.getppid()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        temporary = address.with_suffix(".starting")
+        listener.bind(str(temporary))
+        listener.listen(1)
+        listener.settimeout(5)
+        temporary.rename(address)
+        connection, _ = listener.accept()
+    with connection:
+        address.unlink()
+        verify_peer(connection, shell.pid)
+        connection.settimeout(5)
+        with connection.makefile("rb") as headers, connection.makefile("w") as output, redirect_stdout(output):
+            asyncio.run(run(bus, headers, shell))
+
+
 if __name__ == "__main__":
     if Path(os.getenv("WAYLAND_DISPLAY", "")).name != "cv-target-test" or os.getenv("GSETTINGS_BACKEND") != "memory":
         raise SystemExit("Private session required")
-    asyncio.run(run())
+    session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    if path := os.getenv("NOTICE_HEADERS"):
+        supervised(session, Path(path))
+    else:
+        asyncio.run(run(session, sys.stdin.buffer.raw))

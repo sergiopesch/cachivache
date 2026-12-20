@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 13:30 UTC by Codex.
+Updated 2026-12-20 13:54 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -119,11 +119,13 @@ Updated 2026-12-20 13:30 UTC by Codex.
   #939 (separate hub per update) and #941 (repeated notices
   on one hub). Codex merged #943 (no stale notice after a
   new answer) and #945 (per-notice checks at job start).
-  On `agent/codex/notice-channel` (#926), the private Shell blocked
-  all 20 covered jobs and allowed all 20 fresh requests immediately
-  afterward. The installed app still lacks overlap protection.
-  Codex has CI, merge and checking Shell identity when the desktop
-  supervisor starts the brain. Claude has review and spoken replay.
+  Codex merged #947 (one pipe per notice). On
+  `agent/codex/notice-owner` (#926), the desktop supervisor started
+  a synthetic hub. It blocked queued jobs after a private bus name
+  changed owners even with the original connection still alive.
+  The installed app still lacks overlap protection. Codex has CI,
+  merge and detecting owner changes between lookups. Claude has
+  review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2548,4 +2550,11 @@ Updated 2026-12-20 13:30 UTC by Codex.
   notice pipe blocked the queued reply and kept the connection usable.
   Private GNOME only. No install.
 - Codex has CI, merge and the supervisor launch test. Claude has review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 13:54 UTC, Codex
+- Merged #947. On `agent/codex/notice-owner` (#926), the supervised
+  hub refused stale owners. A PID-only control let both simulated
+  jobs start. No installation or capture.
+- Codex has CI, merge and continuous owner checks. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

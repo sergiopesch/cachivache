@@ -17,12 +17,17 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex measured [background tray notifications](../../clients/linux/desktop/shell/README.md#timing-the-tray-update)
+on `agent/codex/tray-timing` (#709). On private GNOME 50.2 both icon
+signals arrived within 16 ms for 8/20 first answers and 20/20 repeats.
+Next split the first answer delay between WebKit startup work, card
+rendering and dispatch. Panel paint remains unmeasured.
+
 Codex tested [overlap before confirmation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
-on `agent/codex/webkit-overlap` (#709). In 40/40 private GNOME 48.7
+in #891 (#709). In 40/40 private GNOME 48.7
 and 50.2 runs, a one-pixel overlap hid the result by the first
 overlapping paint. The centre stopped receiving pointer picks and
-all cards stayed unread. Next measure how long a background answer
-takes to update the tray indicator in the private session.
+all cards stayed unread.
 
 Codex tested [WebKit cancellation](../../clients/linux/desktop/shell/README.md#headless-wayland-check)
 in #889 (#709). After WebKit observed the

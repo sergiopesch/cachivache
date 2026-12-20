@@ -152,6 +152,9 @@ if [ "${CACHIVACHE_TEST_SURFACE:-}" = 1 ]; then
   grep -q '^Layout Stop check passed' /tmp/shell.log
   grep -q '^Surface check passed' /tmp/shell.log
   if grep -q 'Spurious clutter_actor_allocate' /tmp/shell.log; then exit 1; fi
+elif [ "${CACHIVACHE_TEST_SURFACE:-}" = tray-timing ]; then
+  grep -q '^Tray timing passed' /tmp/shell.log
+  if grep -Eq 'Script failed|CRITICAL|Traceback|JS ERROR' /tmp/shell.log; then exit 1; fi
 elif [ "${CACHIVACHE_TEST_SURFACE:-}" = lifecycle ]; then
   grep -q '^Lifecycle check passed' /tmp/shell.log
   if grep -Eq 'Script failed|Spurious clutter_actor_allocate|CRITICAL' /tmp/shell.log; then exit 1; fi
@@ -223,6 +226,53 @@ The test starts no voice services and uses neither an installed
 extension nor a real user bus.
 For the portable checks, run `node clients/linux/desktop/tests/target.mjs`
 or use `gjs -m` in place of Node.
+
+## Timing the tray update
+
+Run the [headless command](#headless-wayland-check) at 1366 × 960
+with WebKitGTK 6.0. Add these settings inside its `env -i` block.
+
+```sh
+  CACHIVACHE_TEST_SURFACE=tray-timing CACHIVACHE_TEST_WEBKIT=1 \
+  WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+```
+
+Look for `Tray timing first`, `Tray timing repeat` and `Tray timing passed`.
+Each run uses a fresh app. Once WebKit has loaded, GTK delivers one
+synthetic answer to the hidden stage. Before the repeat it dismisses
+the card and waits for WebKit to report an empty page and for both
+tray icon names to reset. Both answers must stay unread while present.
+No new window may map or take focus.
+
+GTK and Shell use the same monotonic clock. The first interval
+(`to_shown_us`) starts when GTK submits the answer and ends at the
+results callback for WebKit’s `shown` message. The second
+(`from_shown_us`) ends when Shell has received both `NewIcon` and
+`NewAttentionIcon` from that app’s StatusNotifierItem. The test
+checks both icon names over D-Bus separately. The sum (`total_us`)
+excludes startup, speech and the time taken by a panel to draw the
+icon. This private session has no panel host.
+
+Cloud software rendering, 20 sessions per version on 20 Dec 2026.
+Run one session at a time and alternate which version goes first.
+Times in ms are medians and nearest-rank p95s across the same 20
+pairs for each version. Compute percentiles separately for each
+column. Compare first and repeat within a version because GTK builds
+and Shell animation settings differ.
+
+| Shell | Answer | To shown | Shown to both signals | Total | Total ≤ 16 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 48.7 | First | 5.98 / 14.73 | 1.06 / 1.89 | 7.09 / 15.93 | 19/20 |
+| 48.7 | Repeat | 1.96 / 3.17 | 1.27 / 1.78 | 3.13 / 4.82 | 20/20 |
+| 50.2 | First | 15.31 / 21.27 | 1.03 / 17.42 | 16.77 / 39.83 | 8/20 |
+| 50.2 | Repeat | 2.17 / 4.56 | 1.45 / 1.74 | 3.49 / 6.76 | 20/20 |
+
+On 50.2 the first answer usually spent most of its time waiting for
+`shown`. In two cases the interval after that callback alone exceeded
+16 ms. All 40 sessions exited successfully. Nine logged a closed bus
+when WebKit released its name at shutdown. In a separate command
+check with the test suite running, a 50.2 repeat took 18.12 ms.
+The isolated samples do not guarantee the same timing under load.
 
 ## Trying a fresh surface without a window
 

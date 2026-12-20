@@ -1,14 +1,16 @@
 """Offline app side of the GNOME Shell placement prototype."""
 
+import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop/shell"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "clients/linux/desktop"))
 
-from reveal_sender import RevealSender  # noqa: E402
+from shell.reveal_sender import RevealSender  # noqa: E402
 
 
 def test_rebind_alone_retires_the_callback_before_a_replacement_is_queued():
@@ -432,3 +434,63 @@ def test_verified_withdrawal_retires_on_connection_failure(helper_bus, failure):
         sender.queue()()
         sender.interrupt(mask=True)
         assert sent[-2:] == [2, ("Mask", 2)]
+
+
+@pytest.mark.parametrize(
+    "case", ["stop", "mask", "disable", "app_loss", "closed", "replace", "reentrant", "timeout", "wrong_pid"]
+)
+def test_only_current_launch_can_consume_notice(helper_bus, case):
+    bus, watches, queries, callbacks, *_ = helper_bus
+    sender = RevealSender()
+    reader, writer = os.pipe()
+    os.set_blocking(reader, False)
+    with os.fdopen(reader, "rb", buffering=0) as source, os.fdopen(writer, "wb", buffering=0) as sink:
+
+        def reserve(number):
+            return sender.notice(number, time.monotonic() + 5, current)
+
+        def current():
+            if case == "reentrant":
+                sender.bind(None)
+            return True
+
+        sender.watch(bus, APP, ":1.1", "/test", 123, lambda _: None, lambda: None, notice_reader=source)
+        bus.app_watches[0][0](bus, APP, ":1.9")
+        watches[0][0](bus, ":1.1", ":1.1")
+        queries.pop()(bus, 123)
+        assert reserve(1) is None
+        reply_ready(bus, callbacks[0])
+        for invalid in (0, True, -1, 2**32):
+            assert reserve(invalid) is None
+        held = reserve(1)
+        assert held is not None and reserve(1) is None
+        decisions = []
+        held(decisions.append)
+        assert not decisions and len(queries) == 1
+        if case == "replace":
+            fresh = reserve(2)
+            sink.write(b"clear 2\n")
+            queries.pop()(bus, 123)
+            fresh(decisions.append)
+            queries.pop()(bus, 123)
+            assert decisions == [False, True]
+            return
+        sink.write(b"clear 1\n")
+        if case in ("stop", "mask"):
+            sender.interrupt(mask=case == "mask")
+        elif case == "disable":
+            callbacks[0](
+                bus,
+                ":1.1",
+                "/test",
+                "org.example.CachivacheTest",
+                "Disable",
+                SimpleNamespace(get_type_string=lambda: "()"),
+            )
+        elif case == "app_loss":
+            bus.app_watches[0][1](bus, APP)
+        elif case == "closed":
+            bus.is_closed = lambda: True
+        queries.pop()(bus, {"timeout": OSError(), "wrong_pid": 456}.get(case, 123))
+        held(decisions.append)
+        assert decisions == [False, False] and not queries and reserve(1) is None

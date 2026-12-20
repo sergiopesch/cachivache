@@ -17,12 +17,16 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
+Codex tested [private notice pipes](../../clients/linux/desktop/README.md#checking-the-notice-launcher)
+on `agent/codex/notice-peer` (#926, #709). Rechecking the launcher
+on the bus blocked 20/20 replies when GTK had yet to process peer
+loss. All 20 replacements worked once. Next test withdrawal between
+the last poll and confirmation. Keep live requests separate.
+
 Codex tested [withdrawal during delivery](../../clients/linux/desktop/README.md#withdrawing-a-reply-already-in-the-pipe)
-on `agent/codex/notice-return` (#926, #709). The private fixture
+in #929 (#926, #709). The private fixture
 rejected 20/20 buffered positives after overlap. All 20 fresh
-replies passed. Next bind a dedicated pipe to the verified launch
-peer and check peer loss and replacement. Keep the installed path
-disconnected until the guard can cover the entire handoff.
+replies passed.
 
 Codex tested [a final Shell check](../../clients/linux/desktop/README.md#rechecking-a-queued-notice-with-shell)
 in #927 (#926, #709). Even without a

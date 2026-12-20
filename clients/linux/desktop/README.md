@@ -765,6 +765,36 @@ poll. A later obstruction can still race delivery. The pipes belong
 to the private test. The installed app has no authenticated Shell
 guard and still needs the precautions above.
 
+#### Checking the notice launcher
+
+The same `NOTICE_RETURN` runs now use one private pipe per launch.
+Shell checks the direct child's PID and app name ownership on the
+test bus. It matches the exact Wayland window on each request. GTK
+checks its parent's PID and the fresh challenge on the launch path
+with [RevealSender](shell/reveal_sender.py). This assumes a trusted
+launcher. A PID alone cannot establish trust in an extension.
+
+After startup the pipe carries only numbered replies. Test controls
+use unicast signals. GTK reserves the receipt before sampling. When
+the reply is readable it asks the bus again for the PID of that
+unique launcher connection, asynchronously. GTK checks the binding
+before the nonblocking read and after the local visibility check.
+The original deadline still applies. Stop, Mask, a newer
+request or losing the binding invalidates the receipt. Closing the
+writer retires the whole pipe.
+
+Run `/usr/bin/python3 clients/linux/desktop/tests/reveal_dbus.py`
+from the repository root. Look for `Notice checks passed`. With
+the writer still open, the test disconnects the launch peer and
+starts the check before GTK processes the notification. Relying on
+the cached binding accepted 20/20 old replies. Repeating the PID
+lookup accepted 0/20. On replacement, all 20 old replies stayed
+unread and each new reply worked once.
+
+Loss after the bus answers and cover after the last pipe poll can
+still race confirmation. This test grants no camera or upload
+permission. Live protection remains open (#926).
+
 #### Timing the notice redraw
 
 Add `--redraw button` or `--redraw tray` to the Python invocation in

@@ -2,12 +2,14 @@
 
 import os
 import sys
+import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "shell"))
-from reveal_sender import RevealSender  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from shell.reveal_sender import RevealSender  # noqa: E402
 
 INTERFACE = "org.example.CachivacheTest"
 APP = "org.example.TestApp"
@@ -220,6 +222,61 @@ def check_launcher(app, helper):
     print("40 launcher checks passed. A live peer with the wrong PID never became ready.")
 
 
+def check_notice_peers(connect, app):
+    sender = RevealSender()
+    ready = []
+
+    def reserve(number):
+        return sender.notice(number, time.monotonic() + 5, lambda: True)
+
+    with ExitStack() as stack:
+
+        def launch(number):
+            peer = connect()
+            stack.callback(lambda: None if peer.is_closed() else peer.close_sync(None))
+            listen(peer, app, "/notice")
+            reader, writer = os.pipe()
+            os.set_blocking(reader, False)
+            source = stack.enter_context(os.fdopen(reader, "rb", buffering=0))
+            sink = stack.enter_context(os.fdopen(writer, "wb", buffering=0))
+            sender.watch(
+                app,
+                APP,
+                peer.get_unique_name(),
+                "/notice",
+                os.getpid(),
+                lambda _: None,
+                lambda: ready.append(True),
+                notice_reader=source,
+            )
+            assert reserve(number) is None
+            wait_for(lambda: ready)
+            ready.pop()
+            receipt = reserve(number)
+            assert receipt is not None
+            sink.write(f"clear {number}\n".encode())
+            return peer, source, receipt
+
+        def accepted(check):
+            decisions = []
+            check(decisions.append)
+            wait_for(lambda: decisions)
+            assert len(decisions) == 1
+            return decisions[0]
+
+        # Keep both pipe ends alive throughout. Only the bus binding changes.
+        first, source, lost = launch(1)
+        first.close_sync(None)
+        # Start consuming without giving the main loop a turn.
+        assert not accepted(lost) and source.read(64) == b"clear 1\n"
+        _, source, old = launch(2)
+        _, _, fresh = launch(3)
+        assert not accepted(old) and source.read(64) == b"clear 2\n"
+        assert accepted(fresh) and not accepted(fresh)
+        sender.bind(None)
+    print("Notice checks passed. Lost and replaced peers could not confirm buffered replies.")
+
+
 def check_disconnect(connect, app):
     sender = RevealSender()
     sent, ready = [], []
@@ -343,6 +400,7 @@ if __name__ == "__main__":
             check_launcher(app, helper)
             helper.signal_unsubscribe(listener)
             check_disconnect(connect, app)
+            check_notice_peers(connect, app)
             other = connect()
             try:
                 check_name_loss(app, helper, other)

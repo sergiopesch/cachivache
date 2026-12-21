@@ -976,10 +976,22 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
     // A media player that offers its own Quit (MPRIS) is asked that way:
     // Spotify ignores SIGTERM (round 74: 10 of 10 stayed open; MPRIS Quit
     // closed it 19 of 19, median 64 ms). One request either way.
-    if same
-        && let Some(conn) = mpris_bus()
-        && let Some(unique) = mpris_name_of(&conn, pid)
-    {
+    let player = match mpris_bus() {
+        Some(conn) if same => {
+            let deadline = std::time::Instant::now() + MPRIS_FIND;
+            let found = mpris_player_of(&conn, pid, deadline);
+            Some((conn, found))
+        }
+        _ => None,
+    };
+    if let Some((_, Player::Expired)) = player {
+        // SAFETY: closing the descriptor opened above, once.
+        unsafe { libc::close(fd) };
+        return Err(format!(
+            "bad_command: could not check how to close {name} in time, so nothing was sent"
+        ));
+    }
+    if let Some((conn, Player::Quit(unique))) = player {
         mpris_quit(&conn, &unique);
         // Whatever the reply (it may be lost if the player exits first),
         // the pinned process is the evidence. Never followed by a SIGTERM.
@@ -1022,6 +1034,8 @@ const QUIT_SEEN: std::time::Duration = std::time::Duration::from_millis(2500);
 // Each D-Bus call while choosing a player: discovery stays far inside the
 // brain's 30 s acknowledgement wait even with a stalled player.
 #[cfg(target_os = "linux")]
+const MPRIS_FIND: std::time::Duration = std::time::Duration::from_millis(1500);
+#[cfg(target_os = "linux")]
 const MPRIS_CALL: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// The session bus with a short bound on every call: a player that does
@@ -1036,13 +1050,71 @@ fn mpris_bus() -> Option<zbus::blocking::Connection> {
         .ok()
 }
 
-/// The unique bus name (":1.N") of the one MPRIS player whose owning
-/// process is exactly `pid` and that says it can quit. The unique name is
-/// what gets the Quit, so a well-known name handed to another instance in
-/// between never receives it; a player run by some other process (one
-/// started from an editor's terminal, say) is never taken for the app.
+/// What choosing a player found before the deadline.
+#[derive(Debug, PartialEq)]
+pub enum Player {
+    /// The unique bus name of the app's own player, which can quit.
+    Quit(String),
+    /// No such player: the app gets SIGTERM.
+    None,
+    /// The deadline passed while looking: nothing is sent at all.
+    Expired,
+}
+
+/// Choose the one player whose owning process is exactly `pid` and that
+/// says it can quit, all within `deadline` (one deadline for the whole
+/// discovery, checked before every call and once more at the end).
+/// `owner(name)` gives a well-known name's unique name and its pid;
+/// `quits(unique)` reads CanQuit. A well-known name handed to another
+/// instance never gets the Quit (the unique name does), and a player run by
+/// some other process (one started from an editor's terminal, say) is never
+/// taken for the app.
+pub fn choose_player(
+    names: &[String],
+    pid: u32,
+    mut owner: impl FnMut(&str) -> Option<(String, u32)>,
+    mut quits: impl FnMut(&str) -> bool,
+    mut now: impl FnMut() -> std::time::Instant,
+    deadline: std::time::Instant,
+) -> Player {
+    let mut mine: Vec<String> = Vec::new();
+    for n in names.iter().filter(|n| n.starts_with("org.mpris.MediaPlayer2.")) {
+        if now() >= deadline {
+            return Player::Expired;
+        }
+        // Owner first, so an unrelated player is never asked anything more.
+        if let Some((unique, p)) = owner(n)
+            && p == pid
+            && !mine.contains(&unique)
+        {
+            mine.push(unique);
+        }
+    }
+    let [one] = &mine[..] else {
+        return if now() >= deadline {
+            Player::Expired
+        } else {
+            Player::None
+        };
+    };
+    if now() >= deadline {
+        return Player::Expired;
+    }
+    // A browser playing a video registers as a player with CanQuit false
+    // and ignores Quit (round 75: Brave 0 of 5): it gets SIGTERM instead.
+    let can = quits(one);
+    if now() >= deadline {
+        Player::Expired
+    } else if can {
+        Player::Quit(one.clone())
+    } else {
+        Player::None
+    }
+}
+
+/// [`choose_player`] on the session bus, for the app behind `pid`.
 #[cfg(target_os = "linux")]
-fn mpris_name_of(conn: &zbus::blocking::Connection, pid: u32) -> Option<String> {
+fn mpris_player_of(conn: &zbus::blocking::Connection, pid: u32, deadline: std::time::Instant) -> Player {
     let dbus = |method: &str, arg: &str| {
         conn.call_method(
             Some("org.freedesktop.DBus"),
@@ -1053,7 +1125,7 @@ fn mpris_name_of(conn: &zbus::blocking::Connection, pid: u32) -> Option<String> 
         )
         .ok()
     };
-    let names: Vec<String> = conn
+    let names: Vec<String> = match conn
         .call_method(
             Some("org.freedesktop.DBus"),
             "/org/freedesktop/DBus",
@@ -1061,26 +1133,25 @@ fn mpris_name_of(conn: &zbus::blocking::Connection, pid: u32) -> Option<String> 
             "ListNames",
             &(),
         )
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()?;
-    let mut mine: Vec<String> = names
-        .iter()
-        .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
-        .filter_map(|n| dbus("GetNameOwner", n)?.body().deserialize::<String>().ok())
-        // Owner first, so an unrelated player is never asked anything more.
-        .filter(|unique| {
-            dbus("GetConnectionUnixProcessID", unique).and_then(|r| r.body().deserialize::<u32>().ok()) == Some(pid)
-        })
-        .collect();
-    mine.dedup();
-    // A browser playing a video registers as a player with CanQuit false
-    // and ignores Quit (round 75: Brave 0 of 5): it gets SIGTERM instead.
-    match &mine[..] {
-        [one] if can_quit(conn, one) => Some(one.clone()),
-        _ => None,
-    }
+        .ok()
+        .and_then(|r| r.body().deserialize().ok())
+    {
+        Some(n) => n,
+        None if std::time::Instant::now() >= deadline => return Player::Expired,
+        None => return Player::None,
+    };
+    choose_player(
+        &names,
+        pid,
+        |n| {
+            let unique: String = dbus("GetNameOwner", n)?.body().deserialize().ok()?;
+            let p: u32 = dbus("GetConnectionUnixProcessID", &unique)?.body().deserialize().ok()?;
+            Some((unique, p))
+        },
+        |u| can_quit(conn, u),
+        std::time::Instant::now,
+        deadline,
+    )
 }
 
 /// The player's own MPRIS `CanQuit` property; false when unreadable.
@@ -1188,6 +1259,74 @@ fn read_proc(pid: u32, base: &Path) -> Option<Proc> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_player_is_chosen_only_for_the_exact_pid_and_only_before_the_deadline() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        let names: Vec<String> = [
+            "org.mpris.MediaPlayer2.spotify",
+            "org.mpris.MediaPlayer2.other",
+            "org.x.Y",
+        ]
+        .map(String::from)
+        .to_vec();
+        let owners = |n: &str| match n {
+            "org.mpris.MediaPlayer2.spotify" => Some((":1.5".to_string(), 10)),
+            "org.mpris.MediaPlayer2.other" => Some((":1.9".to_string(), 20)),
+            _ => None,
+        };
+        let t0 = Instant::now();
+        let far = t0 + Duration::from_secs(60);
+        // A fake clock that moves `step` per look.
+        let clock = |step: u64| {
+            let at = Cell::new(t0);
+            move || {
+                let now = at.get();
+                at.set(now + Duration::from_millis(step));
+                now
+            }
+        };
+        assert_eq!(
+            choose_player(&names, 10, owners, |_| true, clock(0), far),
+            Player::Quit(":1.5".into())
+        );
+        // CanQuit false (a browser playing a video): SIGTERM instead.
+        assert_eq!(
+            choose_player(&names, 10, owners, |_| false, clock(0), far),
+            Player::None
+        );
+        // A player of another process (below a terminal, say) is never asked.
+        let mut asked = vec![];
+        let r = choose_player(
+            &names,
+            30,
+            owners,
+            |u| {
+                asked.push(u.to_string());
+                true
+            },
+            clock(0),
+            far,
+        );
+        assert_eq!(r, Player::None);
+        assert!(asked.is_empty());
+        // Deadline: a late match and a late empty result both send nothing.
+        let soon = t0 + Duration::from_millis(250);
+        assert_eq!(
+            choose_player(&names, 10, owners, |_| true, clock(100), soon),
+            Player::Expired
+        );
+        assert_eq!(
+            choose_player(&names, 30, owners, |_| true, clock(130), soon),
+            Player::Expired
+        );
+        // CanQuit answered after the deadline: nothing either.
+        assert_eq!(
+            choose_player(&names, 10, owners, |_| true, clock(90), soon),
+            Player::Expired
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

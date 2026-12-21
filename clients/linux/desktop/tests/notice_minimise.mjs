@@ -3,6 +3,7 @@ import {createNoticeCommit, parseNoticePublication, queueNotice} from '../shell/
 import {planReuse} from '../shell/snapshot.mjs';
 import {createReuseGuard} from '../shell/withdrawal.mjs';
 import {APP_ID, matchesResultsWindow} from '../shell/target.mjs';
+import {observeTrial} from './notice_exchange.mjs';
 import Meta from 'gi://Meta';
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
@@ -227,10 +228,9 @@ function startHub(script, name, number, deadline, kind, supervisor) {
         },
         async published(serial) {
             const deadline = await receive(serial, true);
-            header('observed');
-            const [number, fault] = JSON.parse(await read());
-            if (number !== serial || typeof fault !== 'string' || deadline <= GLib.get_monotonic_time())
-                throw new Error('Unexpected publication sequence or deadline');
+            // A cancelled exchange unwinds run() through the same
+            // watch and descriptor cleanup as a lost connection.
+            const fault = await observeTrial(headers, output, serial, deadline);
             current = serial;
             return {deadline, fault};
         },

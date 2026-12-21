@@ -1515,8 +1515,8 @@ value outside JavaScript's safe integer range.
 Shell checks the publication on receipt. For a supervised session
 it checks the same cutoff after the trial details arrive. The final
 one-use decision requires a matching paint and time strictly before
-that cutoff. A late test message cannot extend it. A stalled test
-channel can still delay cleanup while Shell waits for the message.
+that cutoff. A late test message cannot extend it. The same cutoff
+also [bounds the trial exchange](#stalled-trial-channel).
 
 ```sh
 .venv/bin/python -m pytest tests/test_notice_receipt.py
@@ -1530,6 +1530,36 @@ try-on through both the publication and explicit request paths.
 All 200 fresh replies started one fake job each. None of 200
 replies at the cutoff did. The old three-field trial message
 was rejected. Installed overlap protection remains open (#926).
+
+##### Stalled trial channel
+
+In the private session fixture, Shell sends `observed` and waits
+for the trial number and fault. [Both operations](tests/notice_exchange.mjs)
+are asynchronous and share one cancellation timer set to the absolute
+deadline on the writer. Sending the acknowledgement consumes part
+of the remaining time. The reply gets no extra time.
+
+If the peer stops reading or leaves a reply unfinished, cancellation
+ends the trial. The fixture stops the watch and closes the writer
+and channel in its existing cleanup path. A fresh launch gets a new
+connection. This timer covers only the exchange after receipt of
+the writer. It ends before Shell waits for the GTK paint.
+
+Run the Linux socket test with GJS and no display. The outer timeout
+also catches a regression to a blocking write.
+
+```sh
+timeout 10 gjs -m clients/linux/desktop/tests/notice_timeout.mjs
+```
+
+The test fills the outgoing socket, withholds a reply or writes
+only part of it. It also rejects a stale sequence and an extra field.
+In a separate replay of the fixture's hub and cleanup code with
+real pipes and a simulated watch, four stalled writers were still
+open at 450 ms with a 120 ms deadline before the fix. After the fix
+all 16 stalls closed the writer and stopped the watch once. All
+eight fresh requests succeeded. These checks used synthetic camera
+and try-on notices. Installed visibility still relies on GTK (#926).
 
 ##### Recovering from launcher disconnection
 

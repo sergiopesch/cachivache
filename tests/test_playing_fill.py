@@ -236,6 +236,31 @@ def test_details_that_never_arrive_leave_the_card_and_end_the_reads(monkeypatch,
     assert _unconfirmed(later) if reply is None else later == []
 
 
+def test_a_read_that_times_out_after_a_mismatch_still_ends_not_confirmed(monkeypatch):
+    """Codex on #993: an answered read, then one that times out, must not
+    leave "Starting" on the card once the reads have ended."""
+    _scene(monkeypatch, SONG)
+    monkeypatch.setattr(session_mod, "PLAYING_READ_TIMEOUT_S", 0.05)
+
+    async def run():
+        asked = []
+        async with (
+            _stage_hub() as (hub, reader),
+            _standby(hub) as (ws2, s2),
+            _client(hub, capabilities=CAPS) as (ws, s),
+        ):
+            answering = asyncio.create_task(_answer_reads(ws2, [OLD, "never"], asked))
+            first = await _play(ws, reader)
+            await _filled(hub)
+            later = await _cards(reader)
+            answering.cancel()
+            return first, later, asked
+
+    first, later, asked = asyncio.run(run())
+    assert len(asked) == 2, "no read after the one that timed out"
+    assert _unconfirmed(later) and later[0]["id"] == first["id"]
+
+
 @pytest.mark.parametrize("how", ["stop", "dismiss", "newer"])
 def test_nothing_is_read_or_shown_after_a_stop_a_dismissal_or_a_newer_card(monkeypatch, how):
     _scene(monkeypatch, PLAYLIST, reads=(0.01, 0.2, 0.01, 0.01, 0.01))

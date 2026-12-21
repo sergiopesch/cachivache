@@ -738,8 +738,10 @@ class Session:
                 if not hub.is_newest(cid):
                     return
                 track = await read()
-                if track is _NO_REPLY or not hub.is_newest(cid):
-                    return  # a client that does not answer is not asked again
+                if not hub.is_newest(cid):
+                    return
+                if track is _NO_REPLY:
+                    break  # a client that does not answer is not asked again
                 if track is None:
                     continue
                 answered = True

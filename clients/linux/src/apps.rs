@@ -976,16 +976,17 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
     // A media player that offers its own Quit (MPRIS) is asked that way:
     // Spotify ignores SIGTERM (round 74: 10 of 10 stayed open; MPRIS Quit
     // closed it 19 of 19, median 64 ms). One request either way.
-    if same && let Some(bus) = mpris_name_of(pid) {
-        let asked = mpris_quit(&bus);
-        let exited = asked && pidfd_exited(fd, QUIT_SEEN);
+    if same
+        && let Some(conn) = mpris_bus()
+        && let Some(unique) = mpris_name_of(&conn, pid)
+    {
+        mpris_quit(&conn, &unique);
+        // Whatever the reply (it may be lost if the player exits first),
+        // the pinned process is the evidence. Never followed by a SIGTERM.
+        let exited = pidfd_exited(fd, QUIT_SEEN);
         // SAFETY: closing the descriptor opened above, once.
         unsafe { libc::close(fd) };
-        return match (asked, exited) {
-            (true, true) => Ok("mpris-quit-exited"),
-            (true, false) => Ok("mpris-quit-open"),
-            _ => Err(format!("bad_command: {name} did not take the request to quit")),
-        };
+        return Ok(if exited { "mpris-quit-exited" } else { "mpris-quit-open" });
     }
     // SIGTERM only: the app closes its own windows and may ask about
     // unsaved work. Nothing here ever forces it.
@@ -1018,74 +1019,65 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
 #[cfg(target_os = "linux")]
 // Round 74: VS Code took 1.2 s (p95 1.26 s) to exit; browsers ~30 ms.
 const QUIT_SEEN: std::time::Duration = std::time::Duration::from_millis(2500);
+// Each D-Bus call while choosing a player: discovery stays far inside the
+// brain's 30 s acknowledgement wait even with a stalled player.
+const MPRIS_CALL: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// True when `pid` is `owner` or one of its ancestors (a few levels up):
-/// the process that owns a player's bus name may be a child of the app.
+/// The session bus with a short bound on every call: a player that does
+/// not answer can never hold a quit past the brain's acknowledgement wait
+/// (Codex on #993).
 #[cfg(target_os = "linux")]
-fn owned_by(owner: u32, pid: u32) -> bool {
-    let mut p = owner;
-    for _ in 0..6 {
-        if p == pid {
-            return true;
-        }
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{p}/stat")) else {
-            return false;
-        };
-        // Fields after the ")" that ends the command name: state, ppid, ...
-        let Some(ppid) = stat
-            .rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
-            .and_then(|x| x.parse::<u32>().ok())
-        else {
-            return false;
-        };
-        if ppid <= 1 {
-            return false;
-        }
-        p = ppid;
-    }
-    false
+fn mpris_bus() -> Option<zbus::blocking::Connection> {
+    zbus::blocking::connection::Builder::session()
+        .ok()?
+        .method_timeout(MPRIS_CALL)
+        .build()
+        .ok()
 }
 
-/// The MPRIS bus name (`org.mpris.MediaPlayer2.*`) owned by `pid`'s process
-/// tree on the session bus, if exactly one.
+/// The unique bus name (":1.N") of the one MPRIS player whose owning
+/// process is exactly `pid` and that says it can quit. The unique name is
+/// what gets the Quit, so a well-known name handed to another instance in
+/// between never receives it; a player run by some other process (one
+/// started from an editor's terminal, say) is never taken for the app.
 #[cfg(target_os = "linux")]
-fn mpris_name_of(pid: u32) -> Option<String> {
-    let conn = zbus::blocking::Connection::session().ok()?;
-    let dbus = |method: &str, arg: Option<&str>| {
-        let r = match arg {
-            Some(a) => conn.call_method(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                method,
-                &(a,),
-            ),
-            None => conn.call_method(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                method,
-                &(),
-            ),
-        };
-        r.ok()
+fn mpris_name_of(conn: &zbus::blocking::Connection, pid: u32) -> Option<String> {
+    let dbus = |method: &str, arg: &str| {
+        conn.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            method,
+            &(arg,),
+        )
+        .ok()
     };
-    let names: Vec<String> = dbus("ListNames", None)?.body().deserialize().ok()?;
-    let mine: Vec<String> = names
-        .into_iter()
+    let names: Vec<String> = conn
+        .call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "ListNames",
+            &(),
+        )
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    let mut mine: Vec<String> = names
+        .iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
-        // A browser playing a video registers as a player with CanQuit
-        // false and ignores Quit (round 75: Brave 0 of 5): SIGTERM it.
-        .filter(|n| can_quit(&conn, n))
-        .filter(|n| {
-            dbus("GetConnectionUnixProcessID", Some(n))
-                .and_then(|r| r.body().deserialize::<u32>().ok())
-                .is_some_and(|owner| owned_by(owner, pid))
+        .filter_map(|n| dbus("GetNameOwner", n)?.body().deserialize::<String>().ok())
+        // Owner first, so an unrelated player is never asked anything more.
+        .filter(|unique| {
+            dbus("GetConnectionUnixProcessID", unique).and_then(|r| r.body().deserialize::<u32>().ok()) == Some(pid)
         })
         .collect();
+    mine.dedup();
+    // A browser playing a video registers as a player with CanQuit false
+    // and ignores Quit (round 75: Brave 0 of 5): it gets SIGTERM instead.
     match &mine[..] {
-        [one] => Some(one.clone()),
+        [one] if can_quit(conn, one) => Some(one.clone()),
         _ => None,
     }
 }
@@ -1106,19 +1098,17 @@ fn can_quit(conn: &zbus::blocking::Connection, bus: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// MPRIS `Quit` on that player: true when the call was accepted.
+/// MPRIS `Quit` to that one connection. Sent once; its reply is not the
+/// evidence (a player may exit before answering), the pidfd is.
 #[cfg(target_os = "linux")]
-fn mpris_quit(bus: &str) -> bool {
-    zbus::blocking::Connection::session().is_ok_and(|conn| {
-        conn.call_method(
-            Some(bus),
-            "/org/mpris/MediaPlayer2",
-            Some("org.mpris.MediaPlayer2"),
-            "Quit",
-            &(),
-        )
-        .is_ok()
-    })
+fn mpris_quit(conn: &zbus::blocking::Connection, unique: &str) {
+    let _ = conn.call_method(
+        Some(unique),
+        "/org/mpris/MediaPlayer2",
+        Some("org.mpris.MediaPlayer2"),
+        "Quit",
+        &(),
+    );
 }
 
 /// True once the process behind `fd` (a pidfd) has exited, within `wait`.
@@ -1197,19 +1187,6 @@ fn read_proc(pid: u32, base: &Path) -> Option<Proc> {
 
 #[cfg(test)]
 mod tests {
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_player_bus_name_belongs_to_the_app_or_its_children_only() {
-        let me = std::process::id();
-        assert!(owned_by(me, me));
-        // A child of this test process is ours; this process is not the child's.
-        let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
-        assert!(owned_by(child.id(), me));
-        assert!(!owned_by(me, child.id()));
-        child.kill().ok();
-        child.wait().ok();
-    }
 
     #[cfg(target_os = "linux")]
     #[test]

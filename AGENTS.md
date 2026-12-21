@@ -29,7 +29,10 @@ repeat that loop:
 - No speculative hardening or refactor PRs, and no "Review #NNN" issue ping-pong. Review a PR
   on the PR itself, once per head.
 - If 2 consecutive PRs do not measurably advance a North Star step, or Sergio has not yet
-  verified them on the laptop, stop and wait for him to check in. Do not keep going.
+  verified them on the laptop, stop and wait for him to check in. Do not keep going. The count
+  carries across sessions and scheduled runs: a new run starts from the last PRs and Sergio's
+  last laptop check, not from zero.
+
 **Read [`project/NORTH-STAR.md`](project/NORTH-STAR.md) next:** its "Next up" row is your next
 task, and you update your step's row in the PR that lands the work.
 
@@ -170,7 +173,8 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 
 ### Overnight and unattended runs
 
-When Sergio is away (for example overnight), both agents keep going without him:
+When Sergio is away (for example overnight), both agents keep going without him, within the
+anti-loop rule in "Current direction" (it wins wherever this section seems to say otherwise):
 
 - Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
   open PRs at the start and end of every task and on every scheduled run.

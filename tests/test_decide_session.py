@@ -63,6 +63,9 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             yield ws, next(iter(hub.sessions))
 
 
+SILENT = object()
+
+
 async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
     """`unknown`: open lines the client answers with "no such program".
     `observed`: what the client reports it saw for a line, by line."""
@@ -72,6 +75,8 @@ async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
             ev = json.loads(await ws.recv())
             if ev["type"] == "computer.commands":
                 for c in ev["data"]["cmds"]:
+                    if observed and observed.get(c["line"]) is SILENT:
+                        continue  # the client never answers this line
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
                     if observed and c["line"] in observed:
                         result["observed"] = observed[c["line"]]
@@ -332,6 +337,20 @@ def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
     assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
     assert errors == ([] if done else ["brave is still open. It may be asking about unsaved work."])
+
+
+def test_a_line_the_client_never_answers_is_reported_as_unknown_and_not_sent_again(monkeypatch):
+    # NVIDIA's reconciliation, not replay: no answer is not "did not run".
+    from freefall.server import dispatch
+
+    monkeypatch.setattr(dispatch, "ACK_TIMEOUT_S", 0.05)
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': SILENT})
+    assert _lines(seen) == ['quit "brave"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == "stopped"
+    assert len(errors) == 1 and "may or may not have happened" in errors[0] and "did not run" not in errors[0]
 
 
 def test_the_quit_check_is_asked_at_its_own_measured_line(monkeypatch):

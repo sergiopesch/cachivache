@@ -43,7 +43,7 @@ from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted, unseen_outcomes
+from .dispatch import NO_ACK, DryRunOnly, SessionBrain, WireGate, WireSink, scripted, unseen_outcomes
 from .timing import ms, timed_turn
 
 HEADER = struct.Struct(">BdI")
@@ -3966,6 +3966,9 @@ class Session:
         address = instant.site_address(name) if instant.listed_site(name) else None
         return urlsplit(address).hostname if address else None
 
+    NO_ACK_MESSAGE = (
+        "“{title}” was sent, but no answer came back, so it may or may not have happened. It was not sent again."
+    )
     INSTANT_ERRORS = {
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
@@ -4366,13 +4369,22 @@ class Session:
                     message = self.SITE_TAB.format(name=self._site_tab(intent.text))
                     self.tasks.note(message, t.id)
                     await self._refuse("instant", message)
+                elif why == NO_ACK:
+                    # Reconciliation, not replay: the line went out and no
+                    # answer came back, so it may have happened. Say so and
+                    # never send it again on our own.
+                    message = self.NO_ACK_MESSAGE.format(title=t.title[:80])
+                    self.tasks.note(message, t.id)
+                    await self.emit("error", code="instant", message=message[:300])
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
             if intent.remember_outcome and not b.cfg.guide:
                 # Keep the same follow-up context as the planner. Never store client error text.
                 outcome = "not finished"
-                if unseen:
+                if failed and failed[0].extra.get("error") == NO_ACK:
+                    outcome = "sent, but no answer came back: it may or may not have happened"
+                elif unseen:
                     outcome = "sent, but the client did not see it happen"
                 elif t.id not in self.stopped:
                     prefix = "dry run: " if b.cfg.dry_run else ""

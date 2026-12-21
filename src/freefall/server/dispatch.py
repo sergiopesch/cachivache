@@ -307,6 +307,9 @@ def bluetooth_change(op: str, observed) -> tuple[str, str] | None:
 # Unseen: the request went, and the result did not show within the client's
 # short look. Any other value (an older client, dry run) proves nothing.
 SEEN = frozenset({"sigterm-exited", "x11-iconify-seen", "already-minimised"})
+# A command the client never answered: sent, outcome unknown (never replayed).
+NO_ACK = "no acknowledgement"
+ACK_TIMEOUT_S = 30
 # "unknown": the client looked but could not read the result (#993 review).
 UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen", "x11-iconify-unknown"})
 
@@ -437,12 +440,12 @@ class WireSink(Executor):
             started = time.monotonic()
         if cmd.verb in ("wifi", "bluetooth", "volume", "media") and cmd.args.get("op") != "now":
             s.track_undo(s.cmd_id)
-        reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
+        reply = await s.request(s.cmd_id, "computer.commands", ACK_TIMEOUT_S, cmds=[item])
         if timing is not None and reply is not None:
             timing.acks += 1
             timing.ack_s += time.monotonic() - started
         if not reply or reply.get("ok") is not True:
-            return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+            return ExecResult(cmd, error=(reply or {}).get("error") or NO_ACK)
         if cmd.verb in MUTATING:
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))

@@ -302,6 +302,20 @@ def bluetooth_change(op: str, observed) -> tuple[str, str] | None:
     return (op, device) if device else None
 
 
+# What a client's `via` says about a quit or minimise it ran. Seen: the app
+# exited, or its windows read back as minimised (or it had none shown).
+# Unseen: the request went, and the result did not show within the client's
+# short look. Any other value (an older client, dry run) proves nothing.
+SEEN = frozenset({"sigterm-exited", "x11-iconify-seen", "already-minimised"})
+UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen"})
+
+
+def unseen_outcomes(outcomes) -> list[tuple[str, str]]:
+    """(verb, app) of each quit or minimise whose result the client looked
+    for and did not see. These must never be reported as done."""
+    return [(verb, app) for verb, app, via in outcomes or () if via in UNSEEN]
+
+
 def output_change(observed: dict) -> tuple[str, str] | None:
     """(from, to) output names of a switch that happened, else None."""
     if observed.get("via") != "wpctl":
@@ -317,6 +331,10 @@ class WireSink(Executor):
     now_playing = None  # what `media now` read: a track dict, or {} for nothing playing
     bluetooth_change = None  # (op, device alias) of the last bluetooth line that changed a device
     output_change = None  # (from, to) output names of the last `volume output` switch
+    # (verb, app, via) of each quit or minimise the client ran: its `via`
+    # says whether the client saw the result (the app exited, the windows
+    # went) or only sent the request (NVIDIA's evidence-gated completion).
+    app_outcomes: list | None = None
     exact = False  # a card's Undo: devices and outputs are named exactly (system.exact)
 
     def __init__(self, session, scripted=False):
@@ -453,6 +471,10 @@ class WireSink(Executor):
                 self.volume_change = volume_change(observed)
         if cmd.verb == "media" and cmd.args.get("op") == "now":
             self.now_playing = now_playing(reply.get("observed"))
+        if cmd.verb in ("quit", "minimise"):
+            observed = reply.get("observed")
+            via = observed.get("via") if isinstance(observed, dict) else None
+            self.app_outcomes = [*(self.app_outcomes or []), (cmd.verb, cmd.args["text"], via)]
         if cmd.verb == "bluetooth":
             # Only a call that changed the device, named by the client as the
             # exact device it changed (never the user's "headphones", which

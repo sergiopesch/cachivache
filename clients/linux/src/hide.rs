@@ -15,6 +15,10 @@ use std::time::{Duration, Instant};
 pub const WATCH: Duration = Duration::from_secs(10);
 #[cfg(target_os = "linux")]
 const POLL: Duration = Duration::from_millis(30);
+/// How long a `minimise "App"` reads its windows back before it reports
+/// that they did not go (Round 64: Mutter iconified X11 windows in ~17 ms).
+#[cfg(target_os = "linux")]
+const MINIMISE_SEEN: Duration = Duration::from_millis(500);
 
 /// What `minimise_new` needs from the display.
 pub trait Windows {
@@ -261,10 +265,21 @@ pub fn minimise_app(class: Option<&str>, pids: &HashSet<u32>, name: &str) -> Res
     let wins = x.all()?;
     match app_windows(&wins, class, pids) {
         (ids, _) if !ids.is_empty() => {
-            for id in ids {
+            for &id in &ids {
                 x.minimise(id)?;
             }
-            Ok("x11-iconify")
+            // Evidence, not a claim: read each window's WM_STATE back. A
+            // window that is gone counts as hidden (it can no longer show).
+            let end = Instant::now() + MINIMISE_SEEN;
+            loop {
+                if ids.iter().all(|&id| !x.shown(id)) {
+                    return Ok("x11-iconify-seen");
+                }
+                if Instant::now() >= end {
+                    return Ok("x11-iconify-unseen");
+                }
+                std::thread::sleep(POLL);
+            }
         }
         (_, true) => Ok("already-minimised"),
         (_, false) if pids.is_empty() => Err(format!("unknown_app: {name} is not running")),

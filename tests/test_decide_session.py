@@ -63,8 +63,9 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             yield ws, next(iter(hub.sessions))
 
 
-async def _events(ws, until=("done", "stopped"), unknown=()):
-    """`unknown`: open lines the client answers with "no such program"."""
+async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
+    """`unknown`: open lines the client answers with "no such program".
+    `observed`: what the client reports it saw for a line, by line."""
     seen = []
     async with asyncio.timeout(5):
         while True:
@@ -72,6 +73,8 @@ async def _events(ws, until=("done", "stopped"), unknown=()):
             if ev["type"] == "computer.commands":
                 for c in ev["data"]["cmds"]:
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                    if observed and c["line"] in observed:
+                        result["observed"] = observed[c["line"]]
                     if c["line"] in unknown:
                         error = (
                             unknown[c["line"]]
@@ -109,7 +112,19 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0, pl
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, unknown=(), **kw):
+def _go(
+    monkeypatch,
+    said,
+    *,
+    spoken=True,
+    answered=None,
+    limit=None,
+    slow_clear=0.0,
+    ran=None,
+    unknown=(),
+    observed=None,
+    **kw,
+):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -145,7 +160,7 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear
 
                 s.run_instant = run_instant
             await s.start(said, user=True, stt_ms=5 if spoken else None)
-            return await _events(ws, unknown=unknown)
+            return await _events(ws, unknown=unknown, observed=observed)
 
     return asyncio.run(go()), planned, asked
 
@@ -299,6 +314,24 @@ def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeyp
     seen, planned, asked = _go(monkeypatch, said)
     assert _lines(seen) == ['quit "brave"'] and not planned and not asked
     assert len(questions) == 1 and '"brave"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    ("via", "done"),
+    [("sigterm-exited", True), ("sigterm-open", False), ("sigterm", True), ("dry-run", True), (None, True)],
+)
+def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch, via, done):
+    # NVIDIA's evidence-gated completion: a quit the client watched and the
+    # app did not exit (a "save changes?" prompt) is never reported as done.
+    # An older client says nothing either way, so nothing changes for it.
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    observed = {'quit "brave"': {"via": via}} if via else None
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", observed=observed)
+    assert _lines(seen) == ['quit "brave"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
+    assert errors == ([] if done else ["brave is still open. It may be asking about unsaved work."])
 
 
 def test_the_quit_check_is_asked_at_its_own_measured_line(monkeypatch):
@@ -2573,6 +2606,19 @@ def test_minimise_with_the_app_in_his_words_and_a_clear_yes_minimises_it(monkeyp
     seen, planned, asked = _go(monkeypatch, said, capabilities=MIN_CAPS)
     assert _lines(seen) == ['minimise "Spotify"'] and not planned and not asked
     assert len(questions) == 1 and '"Spotify"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    ("via", "done"), [("x11-iconify-seen", True), ("already-minimised", True), ("x11-iconify-unseen", False)]
+)
+def test_a_minimise_is_done_only_when_the_windows_read_back_minimised(monkeypatch, via, done):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, True)
+    observed = {'minimise "Spotify"': {"via": via}}
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS, observed=observed)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
+    assert errors == ([] if done else ["Spotify is still showing. Its window did not minimise."])
 
 
 @pytest.mark.parametrize(

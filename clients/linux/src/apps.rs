@@ -986,12 +986,47 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
         )
     };
     let sent = same && send() == 0;
+    // Evidence, not a claim: the pidfd turns readable when that very process
+    // has exited. A short look only; an app asking about unsaved work stays.
+    let exited = sent && pidfd_exited(fd, QUIT_SEEN);
     // SAFETY: closing the descriptor opened above, once.
     unsafe { libc::close(fd) };
-    if sent {
-        Ok("sigterm")
-    } else {
-        Err(format!("bad_command: {name} did not take the request to quit"))
+    match (sent, exited) {
+        (true, true) => Ok("sigterm-exited"),
+        (true, false) => Ok("sigterm-open"),
+        _ => Err(format!("bad_command: {name} did not take the request to quit")),
+    }
+}
+
+/// How long a quit waits to see the app exit before it reports that the app
+/// is still open. Most apps close in well under this; one that asks "save
+/// changes?" stays, and is reported as open, never as quit.
+#[cfg(target_os = "linux")]
+const QUIT_SEEN: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// True once the process behind `fd` (a pidfd) has exited, within `wait`.
+#[cfg(target_os = "linux")]
+fn pidfd_exited(fd: libc::c_int, wait: std::time::Duration) -> bool {
+    let end = std::time::Instant::now() + wait;
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let mut p = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd for the descriptor the caller holds open.
+        let n = unsafe { libc::poll(&mut p, 1, left.as_millis().min(i32::MAX as u128) as libc::c_int) };
+        if n > 0 {
+            return p.revents & libc::POLLIN != 0;
+        }
+        if n == 0 || left.is_zero() {
+            return false;
+        }
+        // EINTR: look again until the deadline.
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return false;
+        }
     }
 }
 
@@ -1045,6 +1080,31 @@ fn read_proc(pid: u32, base: &Path) -> Option<Proc> {
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn quit_evidence_is_the_process_exit_seen_through_its_pidfd() {
+        use std::process::Command;
+        let open = |pid: u32| unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) } as libc::c_int;
+        // A process that ends: seen as exited well inside the wait.
+        let mut quick = Command::new("true").spawn().unwrap();
+        let fd = open(quick.id());
+        let t = std::time::Instant::now();
+        let seen = fd >= 0 && pidfd_exited(fd, std::time::Duration::from_millis(1500));
+        assert!(seen && t.elapsed() < std::time::Duration::from_millis(1000));
+        unsafe { libc::close(fd) };
+        quick.wait().unwrap();
+        // A process that stays (an app asking about unsaved work): reported
+        // as still open at the deadline, never as quit.
+        let mut stays = Command::new("sleep").arg("5").spawn().unwrap();
+        let fd = open(stays.id());
+        let t = std::time::Instant::now();
+        assert!(fd >= 0 && !pidfd_exited(fd, std::time::Duration::from_millis(200)));
+        assert!(t.elapsed() >= std::time::Duration::from_millis(190));
+        unsafe { libc::close(fd) };
+        stays.kill().unwrap();
+        stays.wait().unwrap();
+    }
     use super::*;
 
     #[test]

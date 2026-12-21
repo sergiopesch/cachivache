@@ -43,7 +43,7 @@ from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted
+from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted, unseen_outcomes
 from .timing import ms, timed_turn
 
 HEADER = struct.Struct(">BdI")
@@ -4227,6 +4227,15 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
+    @staticmethod
+    def _not_seen(unseen: list[tuple[str, str]]) -> str:
+        """What to tell him when a quit or minimise went out but its result
+        did not show. Never says it worked; names what to look at."""
+        verb, app = unseen[0]
+        if verb == "quit":
+            return f"{app} is still open. It may be asking about unsaved work."
+        return f"{app} is still showing. Its window did not minimise."
+
     async def run_instant(
         self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True, reread=False, began=None
     ):
@@ -4283,7 +4292,15 @@ class Session:
                     await b.raw(lines, task=t.title)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if not failed and len(b.timings) == len(lines):
+            unseen = unseen_outcomes(b.executor.app_outcomes)
+            if not failed and len(b.timings) == len(lines) and unseen:
+                # Evidence-gated completion: the client looked and the app
+                # is still open (or its window still shown). Never "done".
+                self.stopped.add(t.id)
+                message = self._not_seen(unseen)
+                self.tasks.note(message, t.id)
+                await self._refuse("instant", message)
+            elif not failed and len(b.timings) == len(lines):
                 if intent.kind == "quit":
                     self._quit_at = time.monotonic()
                 if b.executor.volume_change:
@@ -4337,7 +4354,9 @@ class Session:
             if intent.remember_outcome and not b.cfg.guide:
                 # Keep the same follow-up context as the planner. Never store client error text.
                 outcome = "not finished"
-                if t.id not in self.stopped:
+                if unseen:
+                    outcome = "sent, but the client did not see it happen"
+                elif t.id not in self.stopped:
                     prefix = "dry run: " if b.cfg.dry_run else ""
                     outcome = f"{prefix}{lines[0]} acknowledged"
                 self.remember(t, outcome)

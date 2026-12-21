@@ -43,7 +43,7 @@ from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
-from .dispatch import DryRunOnly, SessionBrain, WireGate, WireSink, scripted
+from .dispatch import NO_ACK, DryRunOnly, SessionBrain, WireGate, WireSink, scripted, unseen_outcomes
 from .timing import ms, timed_turn
 
 HEADER = struct.Struct(">BdI")
@@ -54,7 +54,11 @@ STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
 # (about 3 s on the ThinkPad, 17 Dec). Five reads, the last 4.6 s after the play.
-PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6)
+# The last read comes ~7.6 s after the play: a cold Spotify start took 6.6 s
+# (17 Dec). Until a read shows what was asked for, the card says "Starting".
+PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6, 3.0)
+PLAYING_STARTING = "Starting"
+PLAYING_UNSEEN = "Not confirmed"
 PLAYING_READ_TIMEOUT_S = 1.5  # a read is a local D-Bus call: milliseconds when it works
 _NO_REPLY = object()
 # What a standby session (session.create standby) may send.
@@ -276,6 +280,9 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        # Stopped only because the client did not see the result (round 74):
+        # the request was carried out as asked, so a spoken chain goes on.
+        self.not_seen = set()
         self.unclear_tasks = set()  # spoken tasks refused as unclear: never re-activated
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
@@ -647,7 +654,8 @@ class Session:
         if self.stage is None:
             return False
         kind = {"playlist": "Playlist", "artist": "Artist", "track": "Song", "album": "Album"}.get(found.kind, "")
-        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": "Playing"}
+        # Evidence-gated: "Playing" only once the music app reports it.
+        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": PLAYING_STARTING}
         async with self._showing() as stage_ok:
             if not stage_ok:
                 return False
@@ -658,7 +666,7 @@ class Session:
                 log(f"playing card refused: {exc}")
                 return False
         if shown and self.mode != "dry-run":
-            self._fill_playing(found, card["id"])
+            self._fill_playing(found, card["id"], track)
         return bool(shown)
 
     @staticmethod
@@ -675,7 +683,7 @@ class Session:
             return bool(name) and name in [a.casefold() for a in track.get("artists") or []]
         return False
 
-    def _fill_playing(self, found, cid):
+    def _fill_playing(self, found, cid, shown=None):
         """Put the real title, artists, album and cover on the Playing card
         once the music app reports the new track (#436 target 5). The
         command is already done: this runs beside it, owned by the stage,
@@ -685,7 +693,11 @@ class Session:
         one. A read is trusted when it matches what was asked (_is_item);
         for a playlist, when it differs from the first read, which is taken
         at once, before Spotify can have switched. If the first read already
-        was the new song, or nothing ever matches, the card stays as it is.
+        was the new song, or nothing ever matches, the card keeps what was
+        asked for and its status becomes "Not confirmed" (`shown`: the card's
+        own track): it never claims playing without a read that shows it.
+        With no read answered at all there is no evidence either way, and
+        the card stays "Starting".
 
         Ends with no further read on Stop, on a new request, when the card
         is dismissed or a newer card is shown. Nothing is put on a card
@@ -723,15 +735,19 @@ class Session:
 
         async def fill():
             first = None
+            answered = False
             for wait in PLAYING_READS_S:
                 await asyncio.sleep(wait)
                 if not hub.is_newest(cid):
                     return
                 track = await read()
-                if track is _NO_REPLY or not hub.is_newest(cid):
-                    return  # a client that does not answer is not asked again
+                if not hub.is_newest(cid):
+                    return
+                if track is _NO_REPLY:
+                    break  # a client that does not answer is not asked again
                 if track is None:
                     continue
+                answered = True
                 if first is None:
                     first = track  # {} when nothing was playing
                 if not track or track.get("status") != "Playing":
@@ -750,6 +766,11 @@ class Session:
                 if art is None and cover.allowed(url):
                     self._add_cover(track, cid, url)
                 return
+            if answered and shown is not None and hub.is_newest(cid):
+                async with self._showing() as stage_ok:
+                    if stage_ok:
+                        with suppress(ValueError):
+                            await hub.refresh(now_playing_card({**shown, "status": PLAYING_UNSEEN}, cid))
 
         hub.stop_filling()  # an earlier play's reads are no longer wanted
         hub.filling = asyncio.get_running_loop().create_task(fill())
@@ -1677,7 +1698,7 @@ class Session:
             try:
                 for request in requests[1:]:
                     await asyncio.gather(self.job, return_exceptions=True)
-                    if previous in self.stopped or not self.chain_rest:
+                    if (previous in self.stopped and previous not in self.not_seen) or not self.chain_rest:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
@@ -3950,7 +3971,12 @@ class Session:
         address = instant.site_address(name) if instant.listed_site(name) else None
         return urlsplit(address).hostname if address else None
 
+    NO_ACK_MESSAGE = (
+        "“{title}” was sent, but no answer came back, so it may or may not have happened. It was not sent again."
+    )
+    NO_ACK_DRY_RUN = "“{title}” got no answer in the dry run. Nothing was acted on."
     INSTANT_ERRORS = {
+        "not_done": "the computer reported it did not happen",
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
@@ -4227,6 +4253,18 @@ class Session:
         p = self.request_pointer
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
+    @staticmethod
+    def _not_seen(unseen: list[tuple[str, str, str]]) -> str:
+        """What to tell him when a quit or minimise went out but its result
+        did not show. Never says it worked; names what to look at."""
+        verb, app, via = unseen[0]
+        app = app[:1].upper() + app[1:]  # the line carries the name as he said it
+        if via == "x11-iconify-unknown":
+            return f"{app} may not have minimised. Its window could not be checked."
+        if verb == "quit":
+            return f"{app} did not close. It is still open."
+        return f"{app} is still showing. Its window did not minimise."
+
     async def run_instant(
         self, t, intent, decider=None, *, stt_ms=None, budget=None, more=(), finish=True, reread=False, began=None
     ):
@@ -4283,7 +4321,16 @@ class Session:
                     await b.raw(lines, task=t.title)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
-            if not failed and len(b.timings) == len(lines):
+            unseen = unseen_outcomes(b.executor.app_outcomes)
+            if not failed and len(b.timings) == len(lines) and unseen:
+                # Evidence-gated completion: the client looked and the app
+                # is still open (or its window still shown). Never "done".
+                self.stopped.add(t.id)
+                self.not_seen.add(t.id)
+                message = self._not_seen(unseen)
+                self.tasks.note(message, t.id)
+                await self._refuse("instant", message)
+            elif not failed and len(b.timings) == len(lines):
                 if intent.kind == "quit":
                     self._quit_at = time.monotonic()
                 if b.executor.volume_change:
@@ -4331,13 +4378,29 @@ class Session:
                     message = self.SITE_TAB.format(name=self._site_tab(intent.text))
                     self.tasks.note(message, t.id)
                     await self._refuse("instant", message)
+                elif why == NO_ACK:
+                    # Reconciliation, not replay: the line went out and no
+                    # answer came back, so it may have happened. Say so and
+                    # never send it again on our own.
+                    template = self.NO_ACK_DRY_RUN if b.cfg.dry_run else self.NO_ACK_MESSAGE
+                    message = template.format(title=t.title[:80])
+                    self.tasks.note(message, t.id)
+                    await self.emit("error", code="instant", message=message[:300])
                 else:
                     why = self.INSTANT_ERRORS.get(why.split(":")[0], why)
                     await self.emit("error", code="instant", message=f"“{t.title[:80]}” did not run: {why}"[:300])
             if intent.remember_outcome and not b.cfg.guide:
                 # Keep the same follow-up context as the planner. Never store client error text.
                 outcome = "not finished"
-                if t.id not in self.stopped:
+                if failed and failed[0].extra.get("error") == NO_ACK:
+                    outcome = (
+                        "dry run: no answer came back; nothing was acted on"
+                        if b.cfg.dry_run
+                        else "sent, but no answer came back: it may or may not have happened"
+                    )
+                elif unseen:
+                    outcome = "sent, but the client did not see it happen"
+                elif t.id not in self.stopped:
                     prefix = "dry run: " if b.cfg.dry_run else ""
                     outcome = f"{prefix}{lines[0]} acknowledged"
                 self.remember(t, outcome)

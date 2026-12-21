@@ -515,7 +515,7 @@ def test_playing_something_shows_what_is_coming_at_once(monkeypatch):
             while card.get("type") != "card":  # the request first clears the stage
                 card = await _next(reader)
             assert card["title"] == "House Classics" and card["private"] is True
-            assert card["data"]["variant"] == "now_playing" and card["data"]["status"] == "Playing"
+            assert card["data"]["variant"] == "now_playing" and card["data"]["status"] == "Starting"
             assert card["data"]["album"] == "Playlist" and "uri" not in json.dumps(card)
             await until(ws, "task.updated", state="done")
 

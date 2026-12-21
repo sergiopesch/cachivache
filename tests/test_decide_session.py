@@ -39,11 +39,17 @@ def looked_up(monkeypatch):
 
 
 @asynccontextmanager
-async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY")):
+async def _session(
+    monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY"), mode="dry-run"
+):
     for name in ("OPENAI_API_KEY", "TYPESAFE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name in keys:
         monkeypatch.setenv(name, "k-test")
+    if mode != "dry-run":
+        # A live mode: the decided tools act before any planner; the scripted
+        # demo planner, never reached here, would otherwise refuse the mode.
+        monkeypatch.setattr(session_mod, "scripted", lambda spec: False)
     cfg = Config(provider="fake:demo", decider="local", answers="fake:router", decide_tools=on)
     hub = Hub(cfg)
     with socket_dir() as tmp:
@@ -51,8 +57,8 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             await _send(
                 ws,
                 "session.create",
-                mode="dry-run",
-                modes=["dry-run"],
+                mode=mode,
+                modes=sorted({"dry-run", mode}),
                 capabilities=list(capabilities),
                 platform="linux",
             )
@@ -63,15 +69,28 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             yield ws, next(iter(hub.sessions))
 
 
-async def _events(ws, until=("done", "stopped"), unknown=()):
-    """`unknown`: open lines the client answers with "no such program"."""
+SILENT = object()
+REFUSED = object()  # ok: false with no error text (valid per the protocol)
+
+
+async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
+    """`unknown`: open lines the client answers with "no such program".
+    `observed`: what the client reports it saw for a line, by line."""
     seen = []
     async with asyncio.timeout(5):
         while True:
             ev = json.loads(await ws.recv())
             if ev["type"] == "computer.commands":
                 for c in ev["data"]["cmds"]:
+                    if observed and observed.get(c["line"]) is SILENT:
+                        continue  # the client never answers this line
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                    if observed and observed.get(c["line"]) is REFUSED:
+                        result = dict(cmd_id=c["cmd_id"], at=1, ok=False)
+                        await _send(ws, "computer.command.results", results=[result])
+                        continue
+                    if observed and c["line"] in observed:
+                        result["observed"] = observed[c["line"]]
                     if c["line"] in unknown:
                         error = (
                             unknown[c["line"]]
@@ -109,7 +128,19 @@ def _decides(monkeypatch, *calls, fail=None, heard=None, fast=None, wait=0.0, pl
     monkeypatch.setattr(deciding, "decide", decide)
 
 
-def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear=0.0, ran=None, unknown=(), **kw):
+def _go(
+    monkeypatch,
+    said,
+    *,
+    spoken=True,
+    answered=None,
+    limit=None,
+    slow_clear=0.0,
+    ran=None,
+    unknown=(),
+    observed=None,
+    **kw,
+):
     """Say `said`; returns (events, planned, requests the answer tier got)."""
     planned, asked = [], []
 
@@ -145,7 +176,7 @@ def _go(monkeypatch, said, *, spoken=True, answered=None, limit=None, slow_clear
 
                 s.run_instant = run_instant
             await s.start(said, user=True, stt_ms=5 if spoken else None)
-            return await _events(ws, unknown=unknown)
+            return await _events(ws, unknown=unknown, observed=observed)
 
     return asyncio.run(go()), planned, asked
 
@@ -299,6 +330,60 @@ def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeyp
     seen, planned, asked = _go(monkeypatch, said)
     assert _lines(seen) == ['quit "brave"'] and not planned and not asked
     assert len(questions) == 1 and '"brave"' in questions[0]
+
+
+@pytest.mark.parametrize(
+    ("via", "done"),
+    [
+        ("sigterm-exited", True),
+        ("sigterm-open", False),
+        ("mpris-quit-exited", True),
+        ("mpris-quit-open", False),
+        ("sigterm", True),
+        ("dry-run", True),
+        (None, True),
+    ],
+)
+def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch, via, done):
+    # NVIDIA's evidence-gated completion: a quit the client watched and the
+    # app did not exit (a "save changes?" prompt) is never reported as done.
+    # An older client says nothing either way, so nothing changes for it.
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    observed = {'quit "brave"': {"via": via}} if via else None
+    seen, planned, asked = _go(monkeypatch, "Close Brave.", observed=observed)
+    assert _lines(seen) == ['quit "brave"'] and not planned
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
+    assert errors == ([] if done else ["Brave did not close. It is still open."])
+
+
+@pytest.mark.parametrize("mode", ["background", "dry-run"])
+def test_a_line_the_client_never_answers_is_reported_as_unknown_and_not_sent_again(monkeypatch, mode):
+    # NVIDIA's reconciliation, not replay: no answer is not "did not run".
+    # A dry run acted on nothing, so it never says it may have (Codex on #993).
+    from freefall.server import dispatch
+
+    monkeypatch.setattr(dispatch, "ACK_TIMEOUT_S", 0.05)
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    seen, planned, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': SILENT}, mode=mode)
+    assert _lines(seen) == ['quit "brave"'] and not planned, "one command, never sent again"
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == "stopped" and len(errors) == 1
+    if mode == "dry-run":
+        assert "dry run" in errors[0] and "may or may not" not in errors[0]
+    else:
+        assert "may or may not have happened" in errors[0] and "did not run" not in errors[0]
+
+
+def test_an_explicit_failure_without_detail_is_not_called_no_answer(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': REFUSED}, mode="background")
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == "stopped"
+    assert len(errors) == 1 and "did not run" in errors[0] and "no answer" not in errors[0]
 
 
 def test_the_quit_check_is_asked_at_its_own_measured_line(monkeypatch):
@@ -2573,6 +2658,29 @@ def test_minimise_with_the_app_in_his_words_and_a_clear_yes_minimises_it(monkeyp
     seen, planned, asked = _go(monkeypatch, said, capabilities=MIN_CAPS)
     assert _lines(seen) == ['minimise "Spotify"'] and not planned and not asked
     assert len(questions) == 1 and '"Spotify"' in questions[0]
+
+
+UNSEEN_MIN = "Spotify is still showing. Its window did not minimise."
+UNKNOWN_MIN = "Spotify may not have minimised. Its window could not be checked."
+
+
+@pytest.mark.parametrize(
+    ("via", "error"),
+    [
+        ("x11-iconify-seen", None),
+        ("already-minimised", None),
+        ("x11-iconify-unseen", UNSEEN_MIN),
+        ("x11-iconify-unknown", UNKNOWN_MIN),  # Codex on #993: an unreadable window is no proof
+    ],
+)
+def test_a_minimise_is_done_only_when_the_windows_read_back_minimised(monkeypatch, via, error):
+    _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
+    _sure(monkeypatch, True)
+    observed = {'minimise "Spotify"': {"via": via}}
+    seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS, observed=observed)
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == ("done" if error is None else "stopped")
+    assert errors == ([] if error is None else [error])
 
 
 @pytest.mark.parametrize(

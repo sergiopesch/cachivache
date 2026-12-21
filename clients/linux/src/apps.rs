@@ -1021,6 +1021,7 @@ const QUIT_SEEN: std::time::Duration = std::time::Duration::from_millis(2500);
 
 /// True when `pid` is `owner` or one of its ancestors (a few levels up):
 /// the process that owns a player's bus name may be a child of the app.
+#[cfg(target_os = "linux")]
 fn owned_by(owner: u32, pid: u32) -> bool {
     let mut p = owner;
     for _ in 0..6 {
@@ -1191,6 +1192,7 @@ mod tests {
         child.wait().ok();
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn quit_evidence_is_the_process_exit_seen_through_its_pidfd() {
         use std::process::Command;

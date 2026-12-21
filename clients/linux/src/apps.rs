@@ -1075,6 +1075,9 @@ fn mpris_name_of(pid: u32) -> Option<String> {
     let mine: Vec<String> = names
         .into_iter()
         .filter(|n| n.starts_with("org.mpris.MediaPlayer2."))
+        // A browser playing a video registers as a player with CanQuit
+        // false and ignores Quit (round 75: Brave 0 of 5): SIGTERM it.
+        .filter(|n| can_quit(&conn, n))
         .filter(|n| {
             dbus("GetConnectionUnixProcessID", Some(n))
                 .and_then(|r| r.body().deserialize::<u32>().ok())
@@ -1085,6 +1088,22 @@ fn mpris_name_of(pid: u32) -> Option<String> {
         [one] => Some(one.clone()),
         _ => None,
     }
+}
+
+/// The player's own MPRIS `CanQuit` property; false when unreadable.
+#[cfg(target_os = "linux")]
+fn can_quit(conn: &zbus::blocking::Connection, bus: &str) -> bool {
+    conn.call_method(
+        Some(bus),
+        "/org/mpris/MediaPlayer2",
+        Some("org.freedesktop.DBus.Properties"),
+        "Get",
+        &("org.mpris.MediaPlayer2", "CanQuit"),
+    )
+    .ok()
+    .and_then(|r| r.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
+    .and_then(|v| bool::try_from(v).ok())
+    .unwrap_or(false)
 }
 
 /// MPRIS `Quit` on that player: true when the call was accepted.

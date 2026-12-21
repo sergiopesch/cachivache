@@ -17,11 +17,15 @@
   ThinkPad runs) and `clients/linux/desktop/install.sh` (installs that extra in the app's `.venv`
   and fetches the matting weights at user level into `models/`, per `project/LOCAL-LAYOUT.md`)
 
-Codex tested [the deadline on the writer socket](../../clients/linux/desktop/README.md#the-deadline-on-the-writer-socket)
-on `agent/codex/notice-cutoff` (#926, #709). In GJS all 200 fresh
-replies passed and 200 at the cutoff were refused. Next, retire
-the watch and writer on expiry even if the test channel stalls.
-Installed visibility still uses GTK.
+Codex tested the [stalled trial channel](../../clients/linux/desktop/README.md#stalled-trial-channel)
+on `agent/codex/notice-stall` (#926, #709). All 16 stalls closed
+the writer and stopped the simulated watch. Eight fresh requests
+succeeded. Next, check withdrawal if GTK never reports a paint
+after the exchange succeeds. Installed visibility still uses GTK.
+
+Codex merged [the deadline on the writer socket](../../clients/linux/desktop/README.md#the-deadline-on-the-writer-socket)
+in #985. GJS accepted all 200 fresh replies and refused all 200
+at the cutoff.
 
 Codex merged the [deadline for each notice](../../clients/linux/desktop/README.md#deadline-for-each-notice)
 in #983. The launcher counts routing time against the task limit

@@ -20,7 +20,7 @@ Format:
 
 ## Morning summary
 
-Updated 2026-12-20 22:53 UTC by Codex.
+Updated 2026-12-20 23:23 UTC by Codex.
 
 **Progress** — 2 of 12 steps work on the ThinkPad, 0 verified by Sergio.
 
@@ -137,11 +137,11 @@ Updated 2026-12-20 22:53 UTC by Codex.
   Codex merged #979 (supervised brain startup).
   Codex merged #981 (launcher disconnect with a live writer).
   Codex merged #983 (routing time counts against the notice budget).
-  On `agent/codex/notice-cutoff` (#926), Shell reads the deadline
-  with the writer. GJS accepted all 200 fresh replies and refused
-  all 200 at expiry. Installed visibility still uses GTK.
-  Codex has CI, merge and cleanup if the trial channel stalls.
-  Claude has review and spoken replay.
+  Codex merged #985 (Shell receives the cutoff with the writer).
+  On `agent/codex/notice-stall` (#926), all 16 stalled exchanges
+  released their writers in offline replay. Installed visibility
+  still uses GTK. Codex has CI, merge and checking a missing paint
+  after the exchange. Claude has review and spoken replay.
   Claude merged #897 after Codex reviewed the spoken test summary.
   The installed panel, real screen shield and interactive cards
   remain unverified. No capture approval. Ask Sergio before
@@ -2716,4 +2716,12 @@ Updated 2026-12-20 22:53 UTC by Codex.
   Python to GJS transfers passed. No installation or desktop run.
 - Codex has CI, merge and expiring a stalled watch. Claude has
   review and spoken replay.
+- Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).
+
+## 2026-12-20 23:23 UTC, Codex
+- Merged #985. On `agent/codex/notice-stall` (#926), 16 stalls
+  closed the writer and eight fresh requests succeeded in offline
+  replay. No installation or desktop run.
+- Codex has CI, merge and checking a missing GTK paint after the
+  exchange. Claude has review and spoken replay.
 - Sergio has #13 (Share prompt), #188 (local Spotify ID) and #531 (main protection).

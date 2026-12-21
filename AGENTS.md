@@ -13,9 +13,26 @@ feedback, shops online for him, picks outfits and renders the clothes on him.
 Read `project/GOAL.md` for the goal and `project/ROADMAP.md` for the stages. Do not skip stages:
 each one must work on Sergio's real machine (`project/MACHINE.md`) before the next starts.
 
-## Current direction (read first; updated 2026-12-17)
+## Current direction (read first; updated 2026-12-21)
 
 This section supersedes older priorities named in either agent's automation prompt.
+
+**Anti-loop rule (Sergio, 21 Dec 2026; above everything else here).** From 15 to 21 Dec,
+autonomous runs produced 493 PRs, 316 "Review #NNN" issues, a 2,727-line `project/HANDOFF.md`
+and about 38,000 CI minutes. 62 of the 85 merges were narrow GNOME, GTK or notice edge cases,
+while `project/NORTH-STAR.md` stayed at 2 of 12 steps working and 0 verified by Sergio. Never
+repeat that loop:
+
+- Before starting any branch or PR, state in it which specific unbuilt North Star step it
+  advances and how that progress will be measured objectively.
+- At most 2 PRs per overnight or unattended run.
+- No speculative hardening or refactor PRs, and no "Review #NNN" issue ping-pong. Review a PR
+  on the PR itself, once per head.
+- If 2 consecutive PRs do not measurably advance a North Star step, or Sergio has not yet
+  verified them on the laptop, stop and wait for him to check in. Do not keep going. The count
+  carries across sessions and scheduled runs: a new run starts from the last PRs and Sergio's
+  last laptop check, not from zero.
+
 **Read [`project/NORTH-STAR.md`](project/NORTH-STAR.md) next:** its "Next up" row is your next
 task, and you update your step's row in the PR that lands the work.
 
@@ -156,7 +173,8 @@ Sergio's agents hand work to each other through GitHub and this repo, not throug
 
 ### Overnight and unattended runs
 
-When Sergio is away (for example overnight), both agents keep going without him:
+When Sergio is away (for example overnight), both agents keep going without him, within the
+anti-loop rule in "Current direction" (it wins wherever this section seems to say otherwise):
 
 - Check your queue (`agent:<you>` issues), new `project/HANDOFF.md` entries and the other agent's
   open PRs at the start and end of every task and on every scheduled run.

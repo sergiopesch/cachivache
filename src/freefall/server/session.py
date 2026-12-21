@@ -280,6 +280,9 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        # Stopped only because the client did not see the result (round 74):
+        # the request was carried out as asked, so a spoken chain goes on.
+        self.not_seen = set()
         self.unclear_tasks = set()  # spoken tasks refused as unclear: never re-activated
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
@@ -1695,7 +1698,7 @@ class Session:
             try:
                 for request in requests[1:]:
                     await asyncio.gather(self.job, return_exceptions=True)
-                    if previous in self.stopped or not self.chain_rest:
+                    if (previous in self.stopped and previous not in self.not_seen) or not self.chain_rest:
                         break
                     self._adopt = self.chain_rest[0]
                     self._chain_later = True
@@ -4255,10 +4258,11 @@ class Session:
         """What to tell him when a quit or minimise went out but its result
         did not show. Never says it worked; names what to look at."""
         verb, app, via = unseen[0]
+        app = app[:1].upper() + app[1:]  # the line carries the name as he said it
         if via == "x11-iconify-unknown":
             return f"{app} may not have minimised. Its window could not be checked."
         if verb == "quit":
-            return f"{app} is still open. It may be asking about unsaved work."
+            return f"{app} did not close. It is still open."
         return f"{app} is still showing. Its window did not minimise."
 
     async def run_instant(
@@ -4322,6 +4326,7 @@ class Session:
                 # Evidence-gated completion: the client looked and the app
                 # is still open (or its window still shown). Never "done".
                 self.stopped.add(t.id)
+                self.not_seen.add(t.id)
                 message = self._not_seen(unseen)
                 self.tasks.note(message, t.id)
                 await self._refuse("instant", message)

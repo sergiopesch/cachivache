@@ -164,6 +164,37 @@ def test_stop_ends_the_chain_and_the_queued_request_never_runs():
     asyncio.run(run())
 
 
+def test_a_request_done_but_not_seen_does_not_stop_the_ones_after_it(monkeypatch):
+    # Round 74: "Close Spotify and close Brave" never asked Brave when
+    # Spotify stayed open. The first was carried out as asked; the client
+    # only did not see it work, so the next request still runs.
+    from freefall.server import session as session_mod
+
+    calls = []
+
+    def unseen(outcomes):
+        calls.append(1)
+        return [("quit", "spotify", "sigterm-open")] if len(calls) == 1 else []
+
+    monkeypatch.setattr(session_mod, "unseen_outcomes", unseen)
+
+    async def run():
+        async with client(platform="linux", capabilities=CAPS) as (ws, s):
+            s.cfg.answers = "fake:router"
+            await s.start("Turn the volume down and play some music.", user=True, stt_ms=4)
+            lines = []
+            async with asyncio.timeout(5):
+                while not s.chain.done():
+                    event = json.loads(await ws.recv())
+                    if event["type"] == "computer.commands":
+                        lines += [c["line"] for c in event["data"]["cmds"]]
+                        for cmd in event["data"]["cmds"]:
+                            await ack(ws, cmd)
+            assert lines == ["volume -10", "media play"] and len(s.stopped) == 1 and len(s.not_seen) == 1
+
+    asyncio.run(run())
+
+
 def test_a_failed_request_stops_the_ones_after_it():
     async def run():
         async with client(platform="linux", capabilities=CAPS) as (ws, s):

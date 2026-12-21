@@ -334,7 +334,15 @@ def test_a_close_both_readers_heard_and_the_check_confirms_quits_the_app(monkeyp
 
 @pytest.mark.parametrize(
     ("via", "done"),
-    [("sigterm-exited", True), ("sigterm-open", False), ("sigterm", True), ("dry-run", True), (None, True)],
+    [
+        ("sigterm-exited", True),
+        ("sigterm-open", False),
+        ("mpris-quit-exited", True),
+        ("mpris-quit-open", False),
+        ("sigterm", True),
+        ("dry-run", True),
+        (None, True),
+    ],
 )
 def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch, via, done):
     # NVIDIA's evidence-gated completion: a quit the client watched and the
@@ -347,7 +355,7 @@ def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch
     assert _lines(seen) == ['quit "brave"'] and not planned
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
     assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
-    assert errors == ([] if done else ["brave is still open. It may be asking about unsaved work."])
+    assert errors == ([] if done else ["Brave did not close. It is still open."])
 
 
 @pytest.mark.parametrize("mode", ["background", "dry-run"])

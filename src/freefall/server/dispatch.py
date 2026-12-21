@@ -306,14 +306,14 @@ def bluetooth_change(op: str, observed) -> tuple[str, str] | None:
 # exited, or its windows read back as minimised (or it had none shown).
 # Unseen: the request went, and the result did not show within the client's
 # short look. Any other value (an older client, dry run) proves nothing.
-SEEN = frozenset({"sigterm-exited", "x11-iconify-seen", "already-minimised"})
+SEEN = frozenset({"sigterm-exited", "mpris-quit-exited", "x11-iconify-seen", "already-minimised"})
 # A command the client never answered: sent, outcome unknown (never replayed).
 NO_ACK = "no acknowledgement"
 ACK_TIMEOUT_S = 30
 # The client answered that the line did not run, and gave no reason.
 NOT_DONE = "not_done"
 # "unknown": the client looked but could not read the result (#993 review).
-UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen", "x11-iconify-unknown"})
+UNSEEN = frozenset({"sigterm-open", "mpris-quit-open", "x11-iconify-unseen", "x11-iconify-unknown"})
 
 
 def unseen_outcomes(outcomes) -> list[tuple[str, str, str]]:

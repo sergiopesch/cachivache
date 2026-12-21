@@ -103,6 +103,12 @@ def _scene(monkeypatch, found, reads=(0.01, 0.01, 0.01, 0.01, 0.01)):
     monkeypatch.setattr(session_mod, "PLAYING_READS_S", reads)
 
 
+def _unconfirmed(later):
+    """The one repaint after the last read when no read showed what was
+    asked for: same card, what was asked for, status "Not confirmed"."""
+    return [(m["type"], m["data"]["status"]) for m in later] == [("card", session_mod.PLAYING_UNSEEN)]
+
+
 async def _filled(hub):
     if hub.filling is not None:
         await asyncio.gather(hub.filling, return_exceptions=True)
@@ -139,6 +145,7 @@ def test_the_playing_card_fills_in_under_one_id_and_the_old_song_is_never_shown(
 
     first, later, asked = asyncio.run(run())
     assert first["title"] == "House Classics" and first["data"]["album"] == "Playlist"
+    assert first["data"]["status"] == "Starting", "never Playing before a read shows it"
     assert [m["type"] for m in later] == ["card", "card"] and {m["id"] for m in later} == {first["id"]}
     filled, covered = later
     assert filled["title"] == TRACK["title"] and filled["data"]["artists"] == ["Ezra Collective"]
@@ -184,7 +191,8 @@ def test_a_read_is_shown_only_when_it_is_what_was_asked_for(monkeypatch, found, 
         assert [m["title"] for m in later] == [TRACK["title"]] and later[0]["id"] == first["id"]
         assert len(asked) == 1
     else:
-        assert later == [] and len(asked) == 5, "bounded: five reads, then the card stays as it is"
+        assert _unconfirmed(later) and later[0]["id"] == first["id"] and later[0]["title"] == first["title"]
+        assert len(asked) == 5, "bounded: five reads, then the card says it was not confirmed"
 
 
 @pytest.mark.parametrize("reply", [None, "never", "times out"])
@@ -223,7 +231,9 @@ def test_details_that_never_arrive_leave_the_card_and_end_the_reads(monkeypatch,
             answering.cancel()
             return later
 
-    assert asyncio.run(run()) == []
+    later = asyncio.run(run())
+    # Nothing playing on every read is evidence against; no answer is none.
+    assert _unconfirmed(later) if reply is None else later == []
 
 
 @pytest.mark.parametrize("how", ["stop", "dismiss", "newer"])
@@ -365,7 +375,7 @@ def test_the_same_song_with_more_details_is_not_a_new_song(monkeypatch, reads):
             return later, asked
 
     later, asked = asyncio.run(run())
-    assert later == [] and len(asked) == 5
+    assert _unconfirmed(later) and later[0]["title"] == PLAYLIST.name and len(asked) == 5
 
 
 @pytest.mark.parametrize("ending", ["stop", "socket closes"])

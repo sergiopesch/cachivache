@@ -54,7 +54,11 @@ STAGE_FRAME_TIMEOUT_S = 5.0  # for a frame grabbed after the stage hid its cards
 # Waits before each `media now` read that fills a Playing card: the first at
 # once (the song before the switch), then while Spotify starts the new item
 # (about 3 s on the ThinkPad, 17 Dec). Five reads, the last 4.6 s after the play.
-PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6)
+# The last read comes ~7.6 s after the play: a cold Spotify start took 6.6 s
+# (17 Dec). Until a read shows what was asked for, the card says "Starting".
+PLAYING_READS_S = (0.1, 0.9, 1.0, 1.0, 1.6, 3.0)
+PLAYING_STARTING = "Starting"
+PLAYING_UNSEEN = "Not confirmed"
 PLAYING_READ_TIMEOUT_S = 1.5  # a read is a local D-Bus call: milliseconds when it works
 _NO_REPLY = object()
 # What a standby session (session.create standby) may send.
@@ -647,7 +651,8 @@ class Session:
         if self.stage is None:
             return False
         kind = {"playlist": "Playlist", "artist": "Artist", "track": "Song", "album": "Album"}.get(found.kind, "")
-        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": "Playing"}
+        # Evidence-gated: "Playing" only once the music app reports it.
+        track = {"title": found.name or "Spotify", "artists": [], "album": kind, "status": PLAYING_STARTING}
         async with self._showing() as stage_ok:
             if not stage_ok:
                 return False
@@ -658,7 +663,7 @@ class Session:
                 log(f"playing card refused: {exc}")
                 return False
         if shown and self.mode != "dry-run":
-            self._fill_playing(found, card["id"])
+            self._fill_playing(found, card["id"], track)
         return bool(shown)
 
     @staticmethod
@@ -675,7 +680,7 @@ class Session:
             return bool(name) and name in [a.casefold() for a in track.get("artists") or []]
         return False
 
-    def _fill_playing(self, found, cid):
+    def _fill_playing(self, found, cid, shown=None):
         """Put the real title, artists, album and cover on the Playing card
         once the music app reports the new track (#436 target 5). The
         command is already done: this runs beside it, owned by the stage,
@@ -685,7 +690,11 @@ class Session:
         one. A read is trusted when it matches what was asked (_is_item);
         for a playlist, when it differs from the first read, which is taken
         at once, before Spotify can have switched. If the first read already
-        was the new song, or nothing ever matches, the card stays as it is.
+        was the new song, or nothing ever matches, the card keeps what was
+        asked for and its status becomes "Not confirmed" (`shown`: the card's
+        own track): it never claims playing without a read that shows it.
+        With no read answered at all there is no evidence either way, and
+        the card stays "Starting".
 
         Ends with no further read on Stop, on a new request, when the card
         is dismissed or a newer card is shown. Nothing is put on a card
@@ -723,6 +732,7 @@ class Session:
 
         async def fill():
             first = None
+            answered = False
             for wait in PLAYING_READS_S:
                 await asyncio.sleep(wait)
                 if not hub.is_newest(cid):
@@ -732,6 +742,7 @@ class Session:
                     return  # a client that does not answer is not asked again
                 if track is None:
                     continue
+                answered = True
                 if first is None:
                     first = track  # {} when nothing was playing
                 if not track or track.get("status") != "Playing":
@@ -750,6 +761,11 @@ class Session:
                 if art is None and cover.allowed(url):
                     self._add_cover(track, cid, url)
                 return
+            if answered and shown is not None and hub.is_newest(cid):
+                async with self._showing() as stage_ok:
+                    if stage_ok:
+                        with suppress(ValueError):
+                            await hub.refresh(now_playing_card({**shown, "status": PLAYING_UNSEEN}, cid))
 
         hub.stop_filling()  # an earlier play's reads are no longer wanted
         hub.filling = asyncio.get_running_loop().create_task(fill())

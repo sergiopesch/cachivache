@@ -976,13 +976,20 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
     // A media player that offers its own Quit (MPRIS) is asked that way:
     // Spotify ignores SIGTERM (round 74: 10 of 10 stayed open; MPRIS Quit
     // closed it 19 of 19, median 64 ms). One request either way.
-    let player = match mpris_bus() {
-        Some(conn) if same => {
-            let deadline = std::time::Instant::now() + MPRIS_FIND;
-            let found = mpris_player_of(&conn, pid, deadline);
-            Some((conn, found))
+    // One deadline from before the bus is opened: a connection that stalls
+    // (authentication, say) and then succeeds or fails late sends nothing.
+    let deadline = std::time::Instant::now() + MPRIS_FIND;
+    let player = if same {
+        match connect_within(mpris_bus, std::time::Instant::now, deadline) {
+            Err(Late) => Some((None, Player::Expired)),
+            Ok(Some(conn)) => {
+                let found = mpris_player_of(&conn, pid, deadline);
+                Some((Some(conn), found))
+            }
+            Ok(None) => None, // no bus, promptly: the usual SIGTERM
         }
-        _ => None,
+    } else {
+        None
     };
     if let Some((_, Player::Expired)) = player {
         // SAFETY: closing the descriptor opened above, once.
@@ -991,7 +998,7 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
             "bad_command: could not check how to close {name} in time, so nothing was sent"
         ));
     }
-    if let Some((conn, Player::Quit(unique))) = player {
+    if let Some((Some(conn), Player::Quit(unique))) = player {
         mpris_quit(&conn, &unique);
         // Whatever the reply (it may be lost if the player exits first),
         // the pinned process is the evidence. Never followed by a SIGTERM.
@@ -1048,6 +1055,22 @@ fn mpris_bus() -> Option<zbus::blocking::Connection> {
         .method_timeout(MPRIS_CALL)
         .build()
         .ok()
+}
+
+/// The deadline passed: nothing may be sent.
+#[derive(Debug, PartialEq)]
+pub struct Late;
+
+/// Open a connection, judged against `deadline` once it returns: a late
+/// success or a late failure is `Err` (nothing may be sent); a prompt
+/// failure is `Ok(None)` (the usual path).
+pub fn connect_within<C>(
+    connect: impl FnOnce() -> Option<C>,
+    mut now: impl FnMut() -> std::time::Instant,
+    deadline: std::time::Instant,
+) -> Result<Option<C>, Late> {
+    let conn = connect();
+    if now() >= deadline { Err(Late) } else { Ok(conn) }
 }
 
 /// What choosing a player found before the deadline.
@@ -1321,6 +1344,18 @@ mod tests {
             choose_player(&names, 30, owners, |_| true, clock(130), soon),
             Player::Expired
         );
+        // The bus itself: late success or late failure sends nothing; a
+        // prompt failure takes the usual path.
+        assert_eq!(
+            connect_within(|| Some(1), || t0 + Duration::from_millis(300), soon),
+            Err(Late)
+        );
+        assert_eq!(
+            connect_within(|| None::<u8>, || t0 + Duration::from_millis(300), soon),
+            Err(Late)
+        );
+        assert_eq!(connect_within(|| None::<u8>, || t0, soon), Ok(None));
+        assert_eq!(connect_within(|| Some(1), || t0, soon), Ok(Some(1)));
         // CanQuit answered after the deadline: nothing either.
         assert_eq!(
             choose_player(&names, 10, owners, |_| true, clock(90), soon),

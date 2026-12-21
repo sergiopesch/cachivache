@@ -1021,6 +1021,7 @@ fn quit_running(key: &QuitKey, name: &str) -> Result<&'static str, String> {
 const QUIT_SEEN: std::time::Duration = std::time::Duration::from_millis(2500);
 // Each D-Bus call while choosing a player: discovery stays far inside the
 // brain's 30 s acknowledgement wait even with a stalled player.
+#[cfg(target_os = "linux")]
 const MPRIS_CALL: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// The session bus with a short bound on every call: a player that does

@@ -192,23 +192,73 @@ impl X11Windows {
                 id,
                 pid,
                 class: cls.value,
-                shown: self.shown(id),
+                state: self.state(id),
             });
         }
         Ok(out)
     }
 
-    fn shown(&self, id: u32) -> bool {
+    /// One window's ICCCM WM_STATE. Only a value the server gave counts:
+    /// a lost connection, a missing or malformed property is `Unknown`,
+    /// and only a BadWindow error says the window is gone (Codex on #993).
+    fn state(&self, id: u32) -> WinState {
+        use x11rb::errors::ReplyError;
+        use x11rb::protocol::ErrorKind;
         use x11rb::protocol::xproto::ConnectionExt;
-        match self
-            .conn
-            .get_property(false, id, self.wm_state, self.wm_state, 0, 2)
-            .map(|c| c.reply())
-        {
-            // ICCCM: 1 = NormalState, 3 = IconicState.
-            Ok(Ok(s)) => s.value32().and_then(|mut v| v.next()) == Some(1),
-            _ => false,
+        let reply = match self.conn.get_property(false, id, self.wm_state, self.wm_state, 0, 2) {
+            Ok(cookie) => cookie.reply(),
+            Err(_) => return WinState::Unknown,
+        };
+        match reply {
+            Ok(s) => WinState::from_wm_state(s.value32().and_then(|mut v| v.next())),
+            Err(ReplyError::X11Error(e)) if e.error_kind == ErrorKind::Window => WinState::Gone,
+            Err(_) => WinState::Unknown,
         }
+    }
+}
+
+/// A window's state as read from the X server, for evidence. `Unknown`
+/// is never taken as proof of anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WinState {
+    /// ICCCM NormalState (1): showing.
+    Normal,
+    /// ICCCM IconicState (3): minimised.
+    Iconic,
+    /// ICCCM WithdrawnState (0): not mapped.
+    Withdrawn,
+    /// BadWindow: the window no longer exists.
+    Gone,
+    /// The read failed, or the property was missing or malformed.
+    Unknown,
+}
+
+impl WinState {
+    pub fn from_wm_state(value: Option<u32>) -> Self {
+        match value {
+            Some(1) => WinState::Normal,
+            Some(3) => WinState::Iconic,
+            Some(0) => WinState::Withdrawn,
+            _ => WinState::Unknown,
+        }
+    }
+}
+
+/// What the read-back after one iconify request shows: `Some` once every
+/// asked window is confirmed minimised or gone, or at the deadline
+/// (`last`) "unseen" when a window was read still showing, otherwise
+/// "unknown" (a window unreadable, or withdrawn rather than minimised). `None` means keep reading.
+pub fn minimise_verdict(states: &[WinState], last: bool) -> Option<&'static str> {
+    if states.iter().all(|s| matches!(s, WinState::Iconic | WinState::Gone)) {
+        return Some("x11-iconify-seen");
+    }
+    if !last {
+        return None;
+    }
+    if states.contains(&WinState::Normal) {
+        Some("x11-iconify-unseen")
+    } else {
+        Some("x11-iconify-unknown")
     }
 }
 
@@ -220,8 +270,8 @@ pub struct Win {
     pub pid: Option<u32>,
     /// Raw WM_CLASS (instance and class, NUL-terminated).
     pub class: Vec<u8>,
-    /// ICCCM WM_STATE Normal (not already minimised).
-    pub shown: bool,
+    /// ICCCM WM_STATE as read when listed.
+    pub state: WinState,
 }
 
 /// The class part of WM_CLASS (the second string), matched ignoring case.
@@ -233,8 +283,11 @@ pub fn class_is(raw: &[u8], class: &str) -> bool {
             .is_some_and(|s| String::from_utf8_lossy(s).eq_ignore_ascii_case(class))
 }
 
-/// What a `minimise "App"` found: the shown windows to minimise, and
-/// whether the app had any window here at all (shown or not). A window
+/// What a `minimise "App"` found: the windows to minimise, and whether
+/// the app had any window here at all. A window whose state could not be
+/// read is asked too (asking a minimised window again is harmless), so an
+/// unknown read never becomes "already minimised"; a window gone since the
+/// list is not the app's any more. A window
 /// is the app's when its `_NET_WM_PID` is one of the app's processes.
 /// Only a window that gives no pid may be matched by class instead, and
 /// then only on the class part: a window of another process is never
@@ -242,13 +295,17 @@ pub fn class_is(raw: &[u8], class: &str) -> bool {
 pub fn app_windows(wins: &[Win], class: Option<&str>, pids: &HashSet<u32>) -> (Vec<u32>, bool) {
     let ours: Vec<&Win> = wins
         .iter()
+        .filter(|w| w.state != WinState::Gone)
         .filter(|w| match w.pid {
             Some(p) => pids.contains(&p),
             None => class.is_some_and(|c| class_is(&w.class, c)),
         })
         .collect();
     (
-        ours.iter().filter(|w| w.shown).map(|w| w.id).collect(),
+        ours.iter()
+            .filter(|w| matches!(w.state, WinState::Normal | WinState::Unknown))
+            .map(|w| w.id)
+            .collect(),
         !ours.is_empty(),
     )
 }
@@ -268,15 +325,13 @@ pub fn minimise_app(class: Option<&str>, pids: &HashSet<u32>, name: &str) -> Res
             for &id in &ids {
                 x.minimise(id)?;
             }
-            // Evidence, not a claim: read each window's WM_STATE back. A
-            // window that is gone counts as hidden (it can no longer show).
+            // Evidence, not a claim: read each window's WM_STATE back. Only
+            // IconicState or a BadWindow (gone) counts; one request only.
             let end = Instant::now() + MINIMISE_SEEN;
             loop {
-                if ids.iter().all(|&id| !x.shown(id)) {
-                    return Ok("x11-iconify-seen");
-                }
-                if Instant::now() >= end {
-                    return Ok("x11-iconify-unseen");
+                let states: Vec<WinState> = ids.iter().map(|&id| x.state(id)).collect();
+                if let Some(via) = minimise_verdict(&states, Instant::now() >= end) {
+                    return Ok(via);
                 }
                 std::thread::sleep(POLL);
             }
@@ -381,12 +436,67 @@ mod tests {
     }
 
     fn win(id: u32, pid: Option<u32>, class: &[u8], shown: bool) -> Win {
+        let state = if shown { WinState::Normal } else { WinState::Iconic };
         Win {
             id,
             pid,
             class: class.to_vec(),
-            shown,
+            state,
         }
+    }
+
+    fn at(id: u32, state: WinState) -> Win {
+        Win {
+            id,
+            pid: Some(10),
+            class: b"spotify\0Spotify\0".to_vec(),
+            state,
+        }
+    }
+
+    #[test]
+    fn an_unreadable_window_is_asked_and_never_already_minimised() {
+        // Codex on #993: an unknown read must not become "already minimised".
+        let pids: HashSet<u32> = [10].into();
+        let one = [at(1, WinState::Unknown)];
+        assert_eq!(app_windows(&one, None, &pids), (vec![1], true));
+        let mixed = [at(1, WinState::Iconic), at(2, WinState::Unknown)];
+        assert_eq!(app_windows(&mixed, None, &pids), (vec![2], true));
+        // Confirmed minimised or withdrawn: nothing to ask.
+        let done = [at(1, WinState::Iconic), at(2, WinState::Withdrawn)];
+        assert_eq!(app_windows(&done, None, &pids), (vec![], true));
+        // Gone since the list: not a window of the app.
+        assert_eq!(app_windows(&[at(1, WinState::Gone)], None, &pids), (vec![], false));
+    }
+
+    #[test]
+    fn only_iconic_or_gone_is_evidence_of_a_minimise() {
+        use WinState::*;
+        assert_eq!(minimise_verdict(&[Iconic], false), Some("x11-iconify-seen"));
+        assert_eq!(minimise_verdict(&[Gone], false), Some("x11-iconify-seen"));
+        assert_eq!(minimise_verdict(&[Iconic, Gone], true), Some("x11-iconify-seen"));
+        // Still reading before the deadline.
+        for s in [Normal, Unknown, Withdrawn] {
+            assert_eq!(minimise_verdict(&[Iconic, s], false), None);
+        }
+        // At the deadline: a window read showing is unseen; otherwise unknown.
+        assert_eq!(minimise_verdict(&[Normal], true), Some("x11-iconify-unseen"));
+        assert_eq!(minimise_verdict(&[Normal, Unknown], true), Some("x11-iconify-unseen"));
+        assert_eq!(minimise_verdict(&[Unknown], true), Some("x11-iconify-unknown"));
+        assert_eq!(minimise_verdict(&[Iconic, Unknown], true), Some("x11-iconify-unknown"));
+        assert_eq!(
+            minimise_verdict(&[Iconic, Withdrawn], true),
+            Some("x11-iconify-unknown")
+        );
+    }
+
+    #[test]
+    fn wm_state_values_map_and_anything_else_is_unknown() {
+        assert_eq!(WinState::from_wm_state(Some(1)), WinState::Normal);
+        assert_eq!(WinState::from_wm_state(Some(3)), WinState::Iconic);
+        assert_eq!(WinState::from_wm_state(Some(0)), WinState::Withdrawn);
+        assert_eq!(WinState::from_wm_state(Some(7)), WinState::Unknown);
+        assert_eq!(WinState::from_wm_state(None), WinState::Unknown);
     }
 
     #[test]

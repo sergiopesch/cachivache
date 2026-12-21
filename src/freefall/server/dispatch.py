@@ -307,13 +307,14 @@ def bluetooth_change(op: str, observed) -> tuple[str, str] | None:
 # Unseen: the request went, and the result did not show within the client's
 # short look. Any other value (an older client, dry run) proves nothing.
 SEEN = frozenset({"sigterm-exited", "x11-iconify-seen", "already-minimised"})
-UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen"})
+# "unknown": the client looked but could not read the result (#993 review).
+UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen", "x11-iconify-unknown"})
 
 
-def unseen_outcomes(outcomes) -> list[tuple[str, str]]:
-    """(verb, app) of each quit or minimise whose result the client looked
-    for and did not see. These must never be reported as done."""
-    return [(verb, app) for verb, app, via in outcomes or () if via in UNSEEN]
+def unseen_outcomes(outcomes) -> list[tuple[str, str, str]]:
+    """(verb, app, via) of each quit or minimise whose result the client
+    looked for and did not see. These must never be reported as done."""
+    return [(verb, app, via) for verb, app, via in outcomes or () if via in UNSEEN]
 
 
 def output_change(observed: dict) -> tuple[str, str] | None:

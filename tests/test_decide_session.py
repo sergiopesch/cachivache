@@ -2608,17 +2608,27 @@ def test_minimise_with_the_app_in_his_words_and_a_clear_yes_minimises_it(monkeyp
     assert len(questions) == 1 and '"Spotify"' in questions[0]
 
 
+UNSEEN_MIN = "Spotify is still showing. Its window did not minimise."
+UNKNOWN_MIN = "Spotify may not have minimised. Its window could not be checked."
+
+
 @pytest.mark.parametrize(
-    ("via", "done"), [("x11-iconify-seen", True), ("already-minimised", True), ("x11-iconify-unseen", False)]
+    ("via", "error"),
+    [
+        ("x11-iconify-seen", None),
+        ("already-minimised", None),
+        ("x11-iconify-unseen", UNSEEN_MIN),
+        ("x11-iconify-unknown", UNKNOWN_MIN),  # Codex on #993: an unreadable window is no proof
+    ],
 )
-def test_a_minimise_is_done_only_when_the_windows_read_back_minimised(monkeypatch, via, done):
+def test_a_minimise_is_done_only_when_the_windows_read_back_minimised(monkeypatch, via, error):
     _decides(monkeypatch, MIN_SPOTIFY, fast="minimise")
     _sure(monkeypatch, True)
     observed = {'minimise "Spotify"': {"via": via}}
     seen, _, _ = _go(monkeypatch, "Minimise Spotify.", capabilities=MIN_CAPS, observed=observed)
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
-    assert seen[-1]["data"]["state"] == ("done" if done else "stopped")
-    assert errors == ([] if done else ["Spotify is still showing. Its window did not minimise."])
+    assert seen[-1]["data"]["state"] == ("done" if error is None else "stopped")
+    assert errors == ([] if error is None else [error])
 
 
 @pytest.mark.parametrize(

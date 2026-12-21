@@ -4244,10 +4244,12 @@ class Session:
         return instant.pointer_in_frame(p["x"], p["y"], frame, self.displays) if p else None
 
     @staticmethod
-    def _not_seen(unseen: list[tuple[str, str]]) -> str:
+    def _not_seen(unseen: list[tuple[str, str, str]]) -> str:
         """What to tell him when a quit or minimise went out but its result
         did not show. Never says it worked; names what to look at."""
-        verb, app = unseen[0]
+        verb, app, via = unseen[0]
+        if via == "x11-iconify-unknown":
+            return f"{app} may not have minimised. Its window could not be checked."
         if verb == "quit":
             return f"{app} is still open. It may be asking about unsaved work."
         return f"{app} is still showing. Its window did not minimise."

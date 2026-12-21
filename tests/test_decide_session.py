@@ -39,11 +39,17 @@ def looked_up(monkeypatch):
 
 
 @asynccontextmanager
-async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY")):
+async def _session(
+    monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KEY", "TYPESAFE_API_KEY"), mode="dry-run"
+):
     for name in ("OPENAI_API_KEY", "TYPESAFE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name in keys:
         monkeypatch.setenv(name, "k-test")
+    if mode != "dry-run":
+        # A live mode: the decided tools act before any planner; the scripted
+        # demo planner, never reached here, would otherwise refuse the mode.
+        monkeypatch.setattr(session_mod, "scripted", lambda spec: False)
     cfg = Config(provider="fake:demo", decider="local", answers="fake:router", decide_tools=on)
     hub = Hub(cfg)
     with socket_dir() as tmp:
@@ -51,8 +57,8 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
             await _send(
                 ws,
                 "session.create",
-                mode="dry-run",
-                modes=["dry-run"],
+                mode=mode,
+                modes=sorted({"dry-run", mode}),
                 capabilities=list(capabilities),
                 platform="linux",
             )
@@ -64,6 +70,7 @@ async def _session(monkeypatch, capabilities=CAPS, on=True, keys=("OPENAI_API_KE
 
 
 SILENT = object()
+REFUSED = object()  # ok: false with no error text (valid per the protocol)
 
 
 async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
@@ -78,6 +85,10 @@ async def _events(ws, until=("done", "stopped"), unknown=(), observed=None):
                     if observed and observed.get(c["line"]) is SILENT:
                         continue  # the client never answers this line
                     result = dict(cmd_id=c["cmd_id"], at=1, ok=True)
+                    if observed and observed.get(c["line"]) is REFUSED:
+                        result = dict(cmd_id=c["cmd_id"], at=1, ok=False)
+                        await _send(ws, "computer.command.results", results=[result])
+                        continue
                     if observed and c["line"] in observed:
                         result["observed"] = observed[c["line"]]
                     if c["line"] in unknown:
@@ -339,18 +350,32 @@ def test_a_quit_is_done_only_unless_the_client_saw_the_app_stay_open(monkeypatch
     assert errors == ([] if done else ["brave is still open. It may be asking about unsaved work."])
 
 
-def test_a_line_the_client_never_answers_is_reported_as_unknown_and_not_sent_again(monkeypatch):
+@pytest.mark.parametrize("mode", ["background", "dry-run"])
+def test_a_line_the_client_never_answers_is_reported_as_unknown_and_not_sent_again(monkeypatch, mode):
     # NVIDIA's reconciliation, not replay: no answer is not "did not run".
+    # A dry run acted on nothing, so it never says it may have (Codex on #993).
     from freefall.server import dispatch
 
     monkeypatch.setattr(dispatch, "ACK_TIMEOUT_S", 0.05)
     _decides(monkeypatch, CLOSE_BRAVE, fast="close")
     _sure(monkeypatch, True)
-    seen, planned, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': SILENT})
-    assert _lines(seen) == ['quit "brave"'] and not planned
+    seen, planned, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': SILENT}, mode=mode)
+    assert _lines(seen) == ['quit "brave"'] and not planned, "one command, never sent again"
+    errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
+    assert seen[-1]["data"]["state"] == "stopped" and len(errors) == 1
+    if mode == "dry-run":
+        assert "dry run" in errors[0] and "may or may not" not in errors[0]
+    else:
+        assert "may or may not have happened" in errors[0] and "did not run" not in errors[0]
+
+
+def test_an_explicit_failure_without_detail_is_not_called_no_answer(monkeypatch):
+    _decides(monkeypatch, CLOSE_BRAVE, fast="close")
+    _sure(monkeypatch, True)
+    seen, _, _ = _go(monkeypatch, "Close Brave.", observed={'quit "brave"': REFUSED}, mode="background")
     errors = [e["data"]["message"] for e in seen if e["type"] == "error"]
     assert seen[-1]["data"]["state"] == "stopped"
-    assert len(errors) == 1 and "may or may not have happened" in errors[0] and "did not run" not in errors[0]
+    assert len(errors) == 1 and "did not run" in errors[0] and "no answer" not in errors[0]
 
 
 def test_the_quit_check_is_asked_at_its_own_measured_line(monkeypatch):

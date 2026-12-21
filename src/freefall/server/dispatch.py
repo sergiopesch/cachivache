@@ -310,6 +310,8 @@ SEEN = frozenset({"sigterm-exited", "x11-iconify-seen", "already-minimised"})
 # A command the client never answered: sent, outcome unknown (never replayed).
 NO_ACK = "no acknowledgement"
 ACK_TIMEOUT_S = 30
+# The client answered that the line did not run, and gave no reason.
+NOT_DONE = "not_done"
 # "unknown": the client looked but could not read the result (#993 review).
 UNSEEN = frozenset({"sigterm-open", "x11-iconify-unseen", "x11-iconify-unknown"})
 
@@ -444,8 +446,10 @@ class WireSink(Executor):
         if timing is not None and reply is not None:
             timing.acks += 1
             timing.ack_s += time.monotonic() - started
-        if not reply or reply.get("ok") is not True:
-            return ExecResult(cmd, error=(reply or {}).get("error") or NO_ACK)
+        if reply is None:
+            return ExecResult(cmd, error=NO_ACK)  # no reply at all: outcome unknown
+        if reply.get("ok") is not True:
+            return ExecResult(cmd, error=reply.get("error") or NOT_DONE)
         if cmd.verb in MUTATING:
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))

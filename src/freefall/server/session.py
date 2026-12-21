@@ -3971,7 +3971,9 @@ class Session:
     NO_ACK_MESSAGE = (
         "“{title}” was sent, but no answer came back, so it may or may not have happened. It was not sent again."
     )
+    NO_ACK_DRY_RUN = "“{title}” got no answer in the dry run. Nothing was acted on."
     INSTANT_ERRORS = {
+        "not_done": "the computer reported it did not happen",
         "open_not_found": "no app or folder by that name",
         "off_target_app": "this session only acts in its target app",
         "stale_target": "the screen changed; try again",
@@ -4375,7 +4377,8 @@ class Session:
                     # Reconciliation, not replay: the line went out and no
                     # answer came back, so it may have happened. Say so and
                     # never send it again on our own.
-                    message = self.NO_ACK_MESSAGE.format(title=t.title[:80])
+                    template = self.NO_ACK_DRY_RUN if b.cfg.dry_run else self.NO_ACK_MESSAGE
+                    message = template.format(title=t.title[:80])
                     self.tasks.note(message, t.id)
                     await self.emit("error", code="instant", message=message[:300])
                 else:
@@ -4385,7 +4388,11 @@ class Session:
                 # Keep the same follow-up context as the planner. Never store client error text.
                 outcome = "not finished"
                 if failed and failed[0].extra.get("error") == NO_ACK:
-                    outcome = "sent, but no answer came back: it may or may not have happened"
+                    outcome = (
+                        "dry run: no answer came back; nothing was acted on"
+                        if b.cfg.dry_run
+                        else "sent, but no answer came back: it may or may not have happened"
+                    )
                 elif unseen:
                     outcome = "sent, but the client did not see it happen"
                 elif t.id not in self.stopped:
